@@ -1,20 +1,10 @@
 /* Drawn with Pi Roam's own theme values, so it follows any theme; `--pilot-*` are the layout plugin's, when it is on. */
 
-/* The session's frame is a column: the chat above, the panel under it, and the right sidebar (when open) full height
- * at the end, beside both. */
+/* The session's frame is a column: the chat above, the panel under it. */
 [data-coding-session]:has(> [data-bottom-terminals]) {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	grid-template-rows: minmax(0, 1fr) auto;
-}
-
-[data-coding-session]:has(> [data-bottom-terminals]):has(> [data-right-sidebar]) {
-	grid-template-columns: minmax(0, 1fr) auto;
-}
-
-[data-coding-session]:has(> [data-bottom-terminals]) > [data-right-sidebar] {
-	grid-column: 2;
-	grid-row: 1 / span 2;
 }
 
 .panel {
@@ -24,8 +14,9 @@
 	display: flex;
 	min-block-size: 0;
 	min-inline-size: 0;
-	/* As the pane grid's own inset: the same edges as the chat's frame, above it, clear of the status bar's footer. */
-	padding: 0 8px 8px;
+	/* As the pane grid's own inset (`--window-edge` is the window-padding plugin's, 8px without it): the same edges as
+	 * the chat's frame, above it, clear of the status bar's footer. */
+	padding: 0 var(--window-edge, 8px) 8px;
 	box-sizing: border-box;
 	background: var(--pilot-chrome, var(--semantic-color-background-canvas));
 }
@@ -42,7 +33,7 @@
 .resize {
 	position: absolute;
 	inset-block-start: -3px;
-	inset-inline: 8px;
+	inset-inline: var(--window-edge, 8px);
 	block-size: 6px;
 	margin: 0;
 	border: 0;
@@ -68,6 +59,11 @@
 	border: 1px solid var(--semantic-color-border-secondary);
 	border-radius: 10px;
 	overflow: hidden;
+}
+
+/* Holds the focus for the terminal's input to take (`panel-focus.ts`): no ring of its own. */
+.frame:focus {
+	outline: none;
 }
 
 /* The Terminals pane fills the frame and keeps its own insets. */
