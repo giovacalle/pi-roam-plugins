@@ -3,3 +3,7 @@
 Personal plugins for Pi Roam, one per folder. Install one with `pi-roam plugin install --yes <folder>`.
 
 - [`layout`](layout/README.md): desktop look after Herdr (title strip, session sidebar, pane frames) and its keys.
+- [`right-sidebar`](right-sidebar/README.md): files and changes in a sidebar on the right of a session.
+
+One plugin per feature, so each can be turned off alone (`pi-roam plugin off <name>`). Together only when they replace the
+same part of the page: Pi Roam keeps one replacement per part.
