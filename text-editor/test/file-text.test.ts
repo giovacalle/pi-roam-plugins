@@ -28,6 +28,18 @@ describe("decodeText", () => {
 		assert.deepEqual(decodeText(be), { kind: "text", text: "x\ny", encoding: "utf-16be", eol: "cr" });
 	});
 
+	it("reads UTF-16 from its own bytes, not only from what it wrote itself", () => {
+		// "A\n" with a byte order mark: FF FE 41 00 0A 00 little endian, FE FF 00 41 00 0A big endian.
+		const le = new Uint8Array([0xff, 0xfe, 0x41, 0x00, 0x0a, 0x00]);
+		assert.deepEqual(decodeText(le), { kind: "text", text: "A\n", encoding: "utf-16le", eol: "lf" });
+		const be = new Uint8Array([0xfe, 0xff, 0x00, 0x41, 0x00, 0x0a]);
+		assert.deepEqual(decodeText(be), { kind: "text", text: "A\n", encoding: "utf-16be", eol: "lf" });
+		// "A\r\nB" little endian, CRLF lines kept as such.
+		const crlf = new Uint8Array([0xff, 0xfe, 0x41, 0x00, 0x0d, 0x00, 0x0a, 0x00, 0x42, 0x00]);
+		assert.deepEqual(decodeText(crlf), { kind: "text", text: "A\nB", encoding: "utf-16le", eol: "crlf" });
+		assert.deepEqual(encodeText("A\nB", "utf-16le", "crlf"), crlf);
+	});
+
 	it("refuses binary: a NUL byte or bytes that are not UTF-8", () => {
 		assert.deepEqual(decodeText(new Uint8Array([0x61, 0x00, 0x62])), { kind: "refused", reason: "binary" });
 		assert.deepEqual(decodeText(new Uint8Array([0xff, 0x41, 0x42])), { kind: "refused", reason: "binary" });
