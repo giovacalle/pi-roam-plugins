@@ -28,7 +28,9 @@ reload when something else changes the file, and a conflict banner when both sid
   flushes it and renames it onto the target. The mode and the executable bit are kept; ownership is whoever saves (a
   file owned by another user that you may replace through its folder ends up yours). A file made anew (the target was
   deleted) gets the machine's ordinary mode for a new file (`0666` under its umask). The temp file is removed on every
-  failure path — a cancelled save included — and its removal reported if it fails.
+  failure path — a cancelled save included — and its removal reported if it fails. A save never follows a link at the
+  file's own name: a file replaced by a link to another is a conflict, not written through (the link is not replaced
+  either — reload the file to open what it now points at).
 - **Line endings**: the file's line ending (`lf`, `crlf`, `cr`) is kept on every save; a file whose lines end
   differently in different places is refused (mixed line endings) rather than rewritten.
 - **Encoding**: UTF-8, UTF-8 with a byte order mark, UTF-16LE/BE with one — each kept on save.
@@ -62,7 +64,8 @@ reload when something else changes the file, and a conflict banner when both sid
 - A save keeps the file's mode only (see "Permissions"): ownership and extended attributes are not copied.
 - A draft in browser storage is one record per file and can be evicted as a whole; the editor shows the refusal when
   it can. A tab drops the draft only when it is its own (it wrote one this visit) and the buffer is back to the disk's
-  text — undoing an edit removes it; two tabs of the same file share one record, the last that typed writes it.
+  text — undoing an edit removes it. Two editor tabs of the same file (in one browser page or in two) share the file's
+  draft record: the last that typed writes it, and a plain disk change never removes a record its tab didn't write.
 - A file over 512 kB refused as too large can't be overwritten from here (it has a snapshot only up to 8 MiB, and an
   overwrite needs the person to click it).
 - A draft restored onto a file that is now missing, binary or too large shows as a conflict over the file's refusal:

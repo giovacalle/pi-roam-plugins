@@ -195,9 +195,12 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 		draft.remove();
 	};
 
-	/** A clean buffer takes the file's text as it is on disk now. */
-	const take = (answer: FileText) => {
-		clearDraft();
+	/**
+	 * A clean buffer takes the file's text as it is on disk now. `dropDraft` takes the file's draft record with it: the
+	 * person chose to reload, or a fresh read replaces a stale one — never another tab's draft on a plain disk change.
+	 */
+	const take = (answer: FileText, dropDraft: boolean) => {
+		if (dropDraft) clearDraft();
 		setState({
 			kind: "open",
 			value: answer.text,
@@ -223,7 +226,8 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 				return;
 			}
 			if (!isDirty(open)) {
-				take(answer);
+				// A clean tab takes the change; the file's draft record is not this tab's to remove.
+				take(answer, false);
 				setNotice(t("reloaded"));
 			} else {
 				setConflict(answer);
@@ -231,7 +235,6 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 			return;
 		}
 		if (!isDirty(open)) {
-			clearDraft();
 			setState({ kind: "refused", reason: answer.reason, size: answer.size });
 			setConflict(undefined);
 		} else {
@@ -274,7 +277,13 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 			setState({ kind: "refused", reason: answer.reason, size: answer.size });
 			return;
 		}
-		if (kept.at > 0 && kept.text !== answer.text) {
+		if (kept.at > 0) {
+			// Same file, same bytes and the draft holds nothing the disk lacks: the draft is stale, nothing unsaved.
+			if (kept.path === answer.path && kept.base === answer.base && kept.text === answer.text) {
+				draft.remove();
+				take(answer, false);
+				return;
+			}
 			// A draft kept from before: its base and path are what its edits started from, never this read's.
 			setState({
 				kind: "open",
@@ -294,8 +303,7 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 			wroteDraft.current = true;
 			return;
 		}
-		if (kept.at > 0) draft.remove();
-		take(answer);
+		take(answer, false);
 	});
 	useEffect(() => {
 		if (plain === undefined || !draftReady) return;
@@ -444,7 +452,7 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 		const current = conflictRef.current;
 		if (current === undefined) return;
 		if (current.kind === "text") {
-			take(current);
+			take(current, true);
 			setNotice(t("reloaded"));
 		} else {
 			clearDraft();
