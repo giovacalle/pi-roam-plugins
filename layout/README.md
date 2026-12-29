@@ -21,6 +21,12 @@ Pi Roam upgrade, compare the two. Dropping its line in `web.tsx` brings the buil
 - Another device keeps the project but works in a scratch folder there, until a folder is picked.
 - Another project brings its own folder, and the device that folder is on.
 
+## Title bar at the end
+
+The bar shows the panel buttons of the other plugins at its end, by their ids, in this order:
+`pi-roam-right-sidebar.toggle`, then `pi-roam-bottom-terminals.toggle` (`BAR_END_ITEMS` in `spaces.tsx`). A plugin that is off
+simply has none.
+
 ## Keys
 
 | Keys | Does |
