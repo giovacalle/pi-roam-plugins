@@ -262,10 +262,14 @@ html[data-roam-layout="spaces"] [data-coding-splitter] {
 }
 
 .sessionLink {
-	display: flex;
-	flex-direction: column;
+	/* Herdr's card: 68px, three lines whatever they hold. */
+	box-sizing: border-box;
+	display: grid;
+	grid-template-rows: 18px 16px 14px;
 	gap: 3px;
-	padding: 7px 10px;
+	block-size: 68px;
+	padding: 6px 10px;
+	overflow: hidden;
 	border-radius: 8px;
 	border: 1px solid var(--pilot-border-subtle);
 	background: var(--pilot-canvas);
@@ -531,10 +535,21 @@ html[data-roam-layout="spaces"] [data-coding-splitter] {
 	font-variant-numeric: tabular-nums;
 }
 
-.sessionMove {
+.sessionActions {
 	position: absolute;
 	inset-block-start: 25px;
 	inset-inline-end: 6px;
+	display: flex;
+	gap: 4px;
+	opacity: 0;
+}
+
+.sessionItem:hover .sessionActions,
+.sessionActions:has(:focus-visible) {
+	opacity: 1;
+}
+
+.sessionMove {
 	display: flex;
 	align-items: center;
 	gap: 4px;
@@ -548,7 +563,6 @@ html[data-roam-layout="spaces"] [data-coding-splitter] {
 	font-size: 11px;
 	font-weight: 600;
 	cursor: pointer;
-	opacity: 0;
 }
 
 .sessionMove:hover {
@@ -556,20 +570,29 @@ html[data-roam-layout="spaces"] [data-coding-splitter] {
 	border-color: var(--pilot-accent);
 }
 
+.sessionDelete {
+	padding: 0 4px;
+}
+
+.sessionDelete:hover {
+	background: var(--pilot-error);
+	border-color: var(--pilot-error);
+}
+
 /* The time leaves its line to the button, and the place and branch shorten before it. */
 .sessionItem:hover .sessionTime,
-.sessionItem:has(.sessionMove:focus-visible) .sessionTime {
+.sessionItem:has(.sessionActions :focus-visible) .sessionTime {
 	inline-size: 72px;
 	visibility: hidden;
 }
 
-.sessionItem:hover .sessionMove,
-.sessionMove:focus-visible {
-	opacity: 1;
+.sessionItem:has(.sessionDelete):hover .sessionTime,
+.sessionItem:has(.sessionDelete):has(.sessionActions :focus-visible) .sessionTime {
+	inline-size: 102px;
 }
 
 @media (hover: none) {
-	.sessionMove {
+	.sessionActions {
 		opacity: 1;
 	}
 }

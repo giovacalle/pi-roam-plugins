@@ -9,6 +9,8 @@ import {
 	BoltIcon,
 	CallSplitIcon,
 	ComputerIcon,
+	ConfirmSheet,
+	DeleteIcon,
 	ErrorLine,
 	homePath,
 	InboxIcon,
@@ -229,8 +231,8 @@ function AwayItem({
 }
 
 /**
- * One session's card, after Herdr's: name and status; project or folder, git branch and time; then, only when
- * there is something to say, what it does now (or why it failed), its remote machine and its subagents. Its labelled Archive or Restore button takes the
+ * One session's card, after Herdr's: always three lines high, so nothing moves between cards. Name and status; project
+ * or folder, and time; what it does now (or why it failed), remote machine, git branch and subagents. Its labelled Archive or Restore button takes the
  * time's place on hover.
  */
 function SessionCard({
@@ -268,6 +270,7 @@ function SessionCard({
 	const info = held?.data.info;
 	const placeName = parent === root || info === undefined ? undefined : names.place(info.kind, info.name);
 	const label = archive ? "Archive" : "Restore";
+	const [deleting, setDeleting] = useState(false);
 
 	return (
 		<li className={styles.sessionItem}>
@@ -282,40 +285,56 @@ function SessionCard({
 					</span>
 					<span className={styles.sessionMeta}>
 						<span className={styles.sessionPlace}>{placeName ?? facts?.folder ?? "No project"}</span>
-						{facts?.branch ? (
-							<span className={styles.sessionFact} title={`Branch ${facts.branch}`}>
-								<CallSplitIcon />
-								<span>{facts.branch}</span>
-							</span>
-						) : null}
 						{time}
 					</span>
 					<SessionExtras detail={detail} facts={facts} status={status} />
 				</>,
 			)}
 			{move === undefined ? null : (
-				<button
-					aria-label={`${label} ${name}`}
-					className={styles.sessionMove}
-					onClick={() =>
-						action.run((ctx) => {
-							beforeMove?.();
-							return move.archiveWorkspace({ workspace: session, archived: archive }, ctx);
-						})
-					}
-					title={archive ? "Move this session to Away" : "Bring this session back to Inbox"}
-					type="button"
-				>
-					{archive ? <ArchiveIcon /> : <UnarchiveIcon />}
-					{label}
-				</button>
+				<div className={styles.sessionActions}>
+					{archive ? null : (
+						<button
+							aria-label={`Delete ${name}`}
+							className={`${styles.sessionMove} ${styles.sessionDelete}`}
+							onClick={() => setDeleting(true)}
+							title="Delete for good"
+							type="button"
+						>
+							<DeleteIcon />
+						</button>
+					)}
+					<button
+						aria-label={`${label} ${name}`}
+						className={styles.sessionMove}
+						onClick={() =>
+							action.run((ctx) => {
+								beforeMove?.();
+								return move.archiveWorkspace({ workspace: session, archived: archive }, ctx);
+							})
+						}
+						title={archive ? "Move this session to Away" : "Bring this session back to Inbox"}
+						type="button"
+					>
+						{archive ? <ArchiveIcon /> : <UnarchiveIcon />}
+						{label}
+					</button>
+				</div>
 			)}
+			{deleting && move !== undefined ? (
+				<ConfirmSheet
+					act="Delete"
+					onClose={() => setDeleting(false)}
+					onConfirm={(ctx) => move.removeWorkspace({ workspace: session }, ctx)}
+					text="The session goes with everything in it. This can't be undone."
+					title={`Delete ${name}?`}
+				/>
+			) : null}
 			<ErrorLine text={action.error} />
 		</li>
 	);
 }
 
-/** The card's third line; nothing when there is nothing to say. */
+/** The card's third line: empty, its height kept, when there is nothing to say. */
 function SessionExtras({
 	facts,
 	detail,
@@ -327,7 +346,6 @@ function SessionExtras({
 }) {
 	const machine = facts?.machine;
 	const { total, running, failed } = facts?.subagents ?? { total: 0, running: 0, failed: 0 };
-	if (!detail && !machine && total === 0) return null;
 	return (
 		<span className={styles.sessionMeta}>
 			{detail ? (
@@ -339,6 +357,12 @@ function SessionExtras({
 				<span className={styles.sessionFact}>
 					<ComputerIcon />
 					<span>{machine}</span>
+				</span>
+			) : null}
+			{facts?.branch ? (
+				<span className={styles.sessionFact} title={`Branch ${facts.branch}`}>
+					<CallSplitIcon />
+					<span>{facts.branch}</span>
 				</span>
 			) : null}
 			{total > 0 ? (
