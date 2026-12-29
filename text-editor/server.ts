@@ -76,7 +76,7 @@ export default defineFacet((host) => {
 				},
 				save: async (request, ctx) => {
 					const at = await reach(ctx);
-					return saveOf(at, workspace, machine, request, ctx);
+					return saveOf(at, machine, request, ctx);
 				},
 				stamp: async ({ path }, ctx) => {
 					const at = await reach(ctx);
@@ -165,21 +165,27 @@ type Snapshot =
 
 /** The file at canonical path `real` as it is now; a folder is the refusal `is-directory`. */
 async function snapshotOf(at: MachineHost, real: string, context: Context): Promise<Snapshot> {
-	const info = await at.env.fileInfo(real, context);
-	if (!info.ok) {
-		if (info.error.code === "not_found") return { kind: "missing" };
-		throw fileFailure(info.error);
+	const opened = await at.env.openBinaryReader(real, undefined, context);
+	if (!opened.ok) {
+		if (opened.error.code === "not_found") return { kind: "missing" };
+		throw fileFailure(opened.error);
 	}
-	if (info.value.kind === "directory") throw refusal("is-directory");
-	if (info.value.kind !== "file") throw refusal("unreadable");
-	// A file past the hash limit is never read whole: its size is enough to refuse it.
-	if (info.value.size > HASH_LIMIT) return { kind: "huge", size: info.value.size, mtimeMs: info.value.mtimeMs };
-	const bytes = await at.env.readBinaryFile(real, context);
-	if (!bytes.ok) {
-		if (bytes.error.code === "not_found") return { kind: "missing" };
-		throw fileFailure(bytes.error);
+	try {
+		const info = await opened.value.info(context);
+		if (!info.ok) throw fileFailure(info.error);
+		if (info.value.kind === "directory") throw refusal("is-directory");
+		if (info.value.kind !== "file") throw refusal("unreadable");
+		// A file past the hash limit is never read whole: its size is enough to refuse it.
+		if (info.value.size > HASH_LIMIT) return { kind: "huge", size: info.value.size, mtimeMs: info.value.mtimeMs };
+		// Read at most one byte past the limit: a file that grew since the stat is seen whole only if it fits.
+		const bytes = await opened.value.read(0, HASH_LIMIT + 1, context);
+		if (!bytes.ok) throw fileFailure(bytes.error);
+		if (bytes.value.length > HASH_LIMIT)
+			return { kind: "huge", size: Math.max(info.value.size, bytes.value.length), mtimeMs: info.value.mtimeMs };
+		return { kind: "bytes", bytes: bytes.value, mtimeMs: info.value.mtimeMs };
+	} finally {
+		await opened.value.close(context);
 	}
-	return { kind: "bytes", bytes: bytes.value, mtimeMs: info.value.mtimeMs };
 }
 
 /** Whether two snapshots are the same file: both missing, or the same bytes. A file too large to read is never the same. */
@@ -259,7 +265,6 @@ async function serialized<T>(key: string, work: () => Promise<T>): Promise<T> {
 /** Saves `text` as `path` when the file on disk is still the `base` the edits started from, else answers the conflict. */
 async function saveOf(
 	at: MachineHost,
-	workspace: WorkspaceId,
 	machine: MachineId,
 	request: SaveRequest,
 	context: Context,
@@ -269,7 +274,8 @@ async function saveOf(
 	if (placed.kind === "failed") throw fileFailure(placed.error);
 	const real = placed.real;
 	if (real === undefined) return { kind: "refused", reason: "missing", message: messages.message("noFolder") };
-	const key = `${workspace}\u001f${machine}\u001f${real}`;
+	// One queue per file on its machine, whatever workspace (session) asked: two sessions editing one file queue too.
+	const key = `${machine}\u001f${real}`;
 	return serialized(key, async () => {
 		let current: Snapshot = { kind: "missing" };
 		if (placed.kind === "there") current = await snapshotOf(at, real, context);
@@ -340,7 +346,7 @@ async function writeAtomically(
 		must(await at.env.flushFile(temp, context));
 		const now = await snapshotOf(at, real, context);
 		if (!sameSnapshot(now, expected)) {
-			await dropTemp(at, temp, context);
+			await dropTemp(at, temp);
 			return { written: false, current: now };
 		}
 		must(await at.env.renameFile(temp, real, context));
@@ -354,7 +360,7 @@ async function writeAtomically(
 		const info = await at.env.fileInfo(real, context);
 		return { written: true, mtimeMs: info.ok ? info.value.mtimeMs : Date.now() };
 	} catch (error) {
-		await dropTemp(at, temp, context);
+		await dropTemp(at, temp);
 		throw error;
 	}
 }
@@ -367,8 +373,9 @@ const MODE_OF =
 	'if stat --version >/dev/null 2>&1; then m=$(stat -c "%a" "$1") || exit 1; else m=$(stat -f "%Lp" "$1") || exit 1; fi; chmod "$m" "$2"';
 
 /** Removes a temp file; a failure is reported, never silent (the text is safe, the name is left behind). */
-async function dropTemp(at: MachineHost, temp: string, context: Context): Promise<void> {
-	const removed = await at.env.remove(temp, { force: true }, context);
+async function dropTemp(at: MachineHost, temp: string): Promise<void> {
+	// A background context: the call's own may be aborted (a cancelled save still cleans up its temp file).
+	const removed = await at.env.remove(temp, { force: true }, BACKGROUND_CONTEXT);
 	if (!removed.ok)
 		reportError(`text-editor: the temp file ${temp} was not removed`, removed.error, BACKGROUND_CONTEXT);
 }
