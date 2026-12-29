@@ -1,24 +1,21 @@
 /* `--pilot-*` are the layout plugin's colours, when it is on; Pi Roam's own theme otherwise. */
 
-/* The footer stands under the coding app's centre: the centre makes room at its foot, and the footer, drawn outside
- * the app, takes its place and width from it. */
-[data-coding-app]:where(:root:has([data-roam-status-bar]) *) > main {
-	anchor-name: --roam-status-bar-centre;
+/* The footer runs along the window's foot, under the sidebar and the centre: the coding app makes room for it. */
+[data-coding-app]:where(:root:has([data-roam-status-bar]) *) {
 	box-sizing: border-box;
 	padding-block-end: 32px;
 }
 
 .bar {
 	position: fixed;
-	position-anchor: --roam-status-bar-centre;
-	inset-block-end: anchor(end);
-	inset-inline: anchor(start) anchor(end);
+	inset-block-end: 0;
+	inset-inline: 0;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
 	block-size: 32px;
-	padding-inline: 4px 8px;
+	padding-inline: 8px;
 	box-sizing: border-box;
 	background: var(--pilot-chrome, var(--semantic-color-background-canvas));
 	color: var(--semantic-color-text-secondary);
@@ -26,8 +23,8 @@
 	font-variant-numeric: tabular-nums;
 }
 
-/* Another app is shown: no centre to stand under. */
-:root:not(:has([data-coding-app] > main)) .bar {
+/* Another app is shown: nothing makes room for it. */
+:root:not(:has([data-coding-app])) .bar {
 	display: none;
 }
 
@@ -61,6 +58,17 @@
 
 .trigger:has(> svg) {
 	gap: 5px;
+}
+
+.start {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.start svg {
+	inline-size: 15px;
+	block-size: 15px;
 }
 
 .glance {

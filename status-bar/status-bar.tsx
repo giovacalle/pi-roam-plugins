@@ -1,7 +1,18 @@
 // The footer: how busy this machine is and how much of each plan is used, each opening its details. After the bar at
 // the foot of Herdr's Pilot.
 
-import { Popover, useAction, useHeld, useMe, useNarrowViewport, usePopup } from "@earendil-works/pi-roam/v1/web";
+import { PI_WORKSPACE } from "@earendil-works/pi-roam/v1";
+import {
+	Popover,
+	SettingsIcon,
+	useAction,
+	useHeld,
+	useLinks,
+	useMe,
+	useNarrowViewport,
+	usePopup,
+	useWorkspace,
+} from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { MACHINES, type MachineLoad, type MachineName, type ProviderUsage, Readings } from "./contract.ts";
 import { creditLeft, gigabytes, type Level, levelOf, percent, shortWindows, span } from "./format.ts";
@@ -9,6 +20,7 @@ import { ActivityIcon, ProviderIcon } from "./icons.tsx";
 import styles from "./status-bar.module.css";
 
 const NO_READ = [] as const;
+const INFO = ["info"] as const;
 
 /** The providers in the footer, in order; `group` is the one of its plans the footer shows. */
 const PROVIDERS: readonly { readonly id: string; readonly label: string; readonly group?: string }[] = [
@@ -76,9 +88,31 @@ export function StatusBar() {
 	if (reader === undefined || narrow) return null;
 	return (
 		<footer className={styles.bar} data-roam-status-bar="">
-			<Machines reader={reader} />
+			<div className={styles.start}>
+				<PiSettings />
+				<Machines reader={reader} />
+			</div>
 			<Usage reader={reader} />
 		</footer>
+	);
+}
+
+/** Opens Pi's Settings, as the gear at the foot of Pi Roam's own sidebar does (`layout` draws no such foot). */
+function PiSettings() {
+	const links = useLinks();
+	const pi = useWorkspace(PI_WORKSPACE, INFO);
+	const info = pi.kind === "ready" ? pi.held.data.info : undefined;
+	if (info?.present !== true) return null;
+	return (
+		<button
+			aria-label="Settings"
+			className={styles.trigger}
+			onClick={() => links.open({ kind: "workspace", workspace: info.workspace }, { kind: "settings" })}
+			title="Settings"
+			type="button"
+		>
+			<SettingsIcon />
+		</button>
 	);
 }
 
