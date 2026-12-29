@@ -1,0 +1,206 @@
+/* Split Project / Device / Folder controls on the Spaces start screen, matching Herdr's dark graphite palette. */
+
+.startComposer {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-block: var(--semantic-dimension-space-padding-medium);
+}
+
+.startHead {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	text-align: center;
+}
+
+.startWhy {
+	margin: 0;
+	max-inline-size: 32rem;
+	color: var(--pilot-muted);
+}
+
+.startLogin {
+	margin-inline: calc(-1 * var(--transcript-composer-hang-inset, 0px));
+	padding: var(--semantic-dimension-space-padding-large);
+	border: 1px solid var(--pilot-border);
+	border-radius: 10px;
+	background: var(--pilot-surface);
+}
+
+.startLogin:empty {
+	display: none;
+}
+
+/* One compact row of clearly labelled selectors above the composer. */
+.controls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	inline-size: 100%;
+	min-inline-size: 0;
+	margin: var(--semantic-dimension-space-gap-large) 0 0;
+	padding: 0;
+	border: 0;
+}
+
+.selector,
+.folderBtn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	block-size: 28px;
+	max-inline-size: min(16rem, 100%);
+	min-inline-size: 0;
+	padding: 0 8px 0 9px;
+	border: 1px solid var(--pilot-border);
+	border-radius: 7px;
+	background: var(--pilot-surface);
+	color: var(--pilot-fg);
+	font: inherit;
+	font-size: 12.5px;
+	font-weight: 500;
+	line-height: 1;
+	cursor: pointer;
+	transition:
+		background 120ms ease,
+		border-color 120ms ease,
+		color 120ms ease;
+}
+
+.selector:hover,
+.selector[data-popup-open],
+.folderBtn:hover {
+	background: var(--pilot-hover);
+	border-color: var(--pilot-border-strong);
+	color: var(--pilot-fg);
+}
+
+.selector:focus-visible,
+.folderBtn:focus-visible,
+.resetBtn:focus-visible {
+	outline: 2px solid var(--pilot-accent);
+	outline-offset: 1px;
+}
+
+.selector[data-offline] {
+	border-color: color-mix(in srgb, var(--pilot-blocked) 55%, var(--pilot-border));
+	background: color-mix(in srgb, var(--pilot-blocked) 10%, var(--pilot-surface));
+}
+
+.selectorIcon,
+.folderIcon {
+	flex: none;
+	inline-size: 14px;
+	block-size: 14px;
+	color: var(--pilot-muted);
+}
+
+.selector[data-offline] .selectorIcon {
+	color: var(--pilot-blocked);
+}
+
+.selectorLabel {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.selectorChevron {
+	flex: none;
+	inline-size: 14px;
+	block-size: 14px;
+	margin-inline-start: -2px;
+	color: var(--pilot-dim);
+}
+
+.offlineBadge {
+	flex: none;
+	font-size: 10.5px;
+	font-weight: 500;
+	color: var(--pilot-blocked);
+}
+
+/* Folder trigger: quieter when using a scratch folder, solid pill when a specific folder is active. */
+.folderBtn {
+	padding-inline: 8px;
+}
+
+.folderBtn[data-scratch] {
+	border-color: transparent;
+	background: transparent;
+	color: var(--pilot-muted);
+	font-weight: 400;
+}
+
+.folderBtn[data-scratch]:hover {
+	border-color: var(--pilot-border);
+	background: var(--pilot-hover);
+	color: var(--pilot-fg);
+}
+
+.folderBtn[data-default] {
+	border-color: var(--pilot-border-subtle);
+	background: transparent;
+	color: var(--pilot-muted);
+}
+
+.folderBtn[data-default]:hover {
+	border-color: var(--pilot-border);
+	background: var(--pilot-hover);
+	color: var(--pilot-fg);
+}
+
+.folderRead {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	block-size: 28px;
+	max-inline-size: min(16rem, 100%);
+	min-inline-size: 0;
+	padding-inline: 8px;
+	color: var(--pilot-muted);
+	font-size: 12.5px;
+}
+
+.resetBtn {
+	display: inline-grid;
+	place-items: center;
+	flex: none;
+	inline-size: 26px;
+	block-size: 26px;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--pilot-dim);
+	cursor: pointer;
+}
+
+.resetBtn:hover {
+	background: var(--pilot-hover);
+	border-color: var(--pilot-border);
+	color: var(--pilot-fg);
+}
+
+.resetBtn svg {
+	inline-size: 14px;
+	block-size: 14px;
+}
+
+.menuPopup {
+	min-inline-size: 12rem;
+	max-inline-size: min(20rem, 90vw);
+	max-block-size: min(22rem, 65vh);
+	overflow-y: auto;
+}
+
+.menuHint {
+	flex: none;
+	font-size: 11px;
+	color: var(--pilot-dim);
+}

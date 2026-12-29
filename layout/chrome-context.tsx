@@ -7,7 +7,33 @@ import { HomeApp } from "@earendil-works/pi-roam/v1/home";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { homePath, redirect, useLocate, useNames, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
+
+/** The active rail root published by `SpacesRailView` so `SpacesStartComposer` offers places across the whole rail. */
+const railRootStore = {
+	value: undefined as WorkspaceId | undefined,
+	listeners: new Set<() => void>(),
+	set: (next: WorkspaceId | undefined) => {
+		if (railRootStore.value === next) return;
+		railRootStore.value = next;
+		for (const listener of railRootStore.listeners) listener();
+	},
+	get: () => railRootStore.value,
+	subscribe: (listener: () => void) => {
+		railRootStore.listeners.add(listener);
+		return () => {
+			railRootStore.listeners.delete(listener);
+		};
+	},
+};
+
+export function setSpacesRailRoot(root: WorkspaceId | undefined): void {
+	railRootStore.set(root);
+}
+
+export function useSpacesRailRoot(): WorkspaceId | undefined {
+	return useSyncExternalStore(railRootStore.subscribe, railRootStore.get);
+}
 
 const INFO = ["info"] as const;
 

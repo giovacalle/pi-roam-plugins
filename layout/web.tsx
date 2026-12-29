@@ -4,7 +4,7 @@
 import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { Components, componentOf, pageHold } from "@earendil-works/pi-roam/v1/web";
 import { HostNeedsSeparateBar, TitleBarView } from "@earendil-works/pi-roam/v1/web/chrome";
-import { RailFootView, RailView } from "@earendil-works/pi-roam/v1/web/coding";
+import { RailFootView, RailView, StartComposer } from "@earendil-works/pi-roam/v1/web/coding";
 import { Hero } from "@earendil-works/pi-roam/v1/web/home";
 import { PaneLayout } from "@earendil-works/pi-roam/v1/web/layout";
 import { ShowAround } from "@earendil-works/pi-roam/v1/web/onboarding";
@@ -19,6 +19,7 @@ import {
 	SpacesThemeHold,
 	SpacesTitleBar,
 } from "./spaces.tsx";
+import { SpacesStartComposer } from "./start-composer.tsx";
 
 export type LayoutVariant = "pilot" | "spaces";
 
@@ -51,6 +52,7 @@ export default defineFacet((_host, self) => {
 		componentOf(RailView, SpacesRailView, { replaces: true }),
 		componentOf(RailFootView, SpacesRailFootView, { replaces: true }),
 		componentOf(PaneLayout, SpacesPaneLayout, { replaces: true }),
+		componentOf(StartComposer, SpacesStartComposer, { replaces: true }),
 		componentOf(Hero, SpacesHero, { replaces: true }),
 		componentOf(ShowAround, SpacesNoShowAround, { replaces: true }),
 	]);
