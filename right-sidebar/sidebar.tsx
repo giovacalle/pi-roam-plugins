@@ -17,6 +17,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { FilesPane } from "@earendil-works/pi-roam/v1/web/files";
+import { useHostedView } from "@earendil-works/pi-roam/v1/web/kit";
 import { PaneShown } from "@earendil-works/pi-roam/v1/web/layout";
 import { type SessionPart, SessionParts, type SideCommandsProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { ChangesPaneToken } from "@earendil-works/pi-roam/v1/web/vcs";
@@ -52,9 +53,12 @@ type SideView = Extract<SessionPart, { readonly slot: "side" }>;
 
 export function RightSidebar({ session, conversation }: SideCommandsProps<undefined>) {
 	const narrow = useNarrowViewport();
+	// A session placed in another app's pane has no title bar for the button, and too little room.
+	const hosted = useHostedView();
+	const hidden = narrow || hosted;
 	const [open, setOpen] = usePageSlot(Open);
-	useCommand(ToggleRightSidebar, narrow ? undefined : () => setOpen((now) => !now));
-	if (narrow) return null;
+	useCommand(ToggleRightSidebar, hidden ? undefined : () => setOpen((now) => !now));
+	if (hidden) return null;
 	return (
 		<>
 			<Toggle onToggle={() => setOpen((now) => !now)} open={open} />
@@ -104,18 +108,21 @@ function Panel({ session, conversation }: { readonly session: SessionId; readonl
 		if (event.button !== 0) return;
 		event.preventDefault();
 		const handle = event.currentTarget;
+		const panel = handle.parentElement;
+		if (panel === null) return;
 		handle.setPointerCapture(event.pointerId);
 		const from = event.clientX;
-		let next = width;
+		// The stylesheet caps the width by the room there is, so a drag starts from, and keeps, the width shown.
+		const shown = panel.offsetWidth;
 		handle.onpointermove = (move) => {
-			next = Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width + from - move.clientX)));
-			setDragged(next);
+			setDragged(Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, shown + from - move.clientX))));
 		};
 		handle.onlostpointercapture = () => {
 			handle.onpointermove = null;
 			handle.onlostpointercapture = null;
+			const next = panel.offsetWidth;
 			setDragged(undefined);
-			setWidth(next);
+			if (next !== shown) setWidth(next);
 		};
 	};
 

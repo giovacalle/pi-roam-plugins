@@ -14,6 +14,8 @@
 	display: flex;
 	max-inline-size: 45cqi;
 	min-block-size: 0;
+	/* Pi Roam's own title bar lies over the page's top and says how tall it is; the layout plugin's does not. */
+	margin-block-start: var(--title-row-block-size, 0px);
 	padding: 8px 8px 8px 0;
 	box-sizing: border-box;
 	background: var(--pilot-chrome, var(--semantic-color-background-canvas));
