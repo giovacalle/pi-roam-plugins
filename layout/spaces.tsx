@@ -19,7 +19,7 @@ import type { HeroProps } from "@earendil-works/pi-roam/v1/web/home";
 import type { PaneLayoutProps } from "@earendil-works/pi-roam/v1/web/layout";
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { useActiveLocation } from "./chrome-context.tsx";
+import { setSpacesRailRoot, useActiveLocation } from "./chrome-context.tsx";
 import { CustomPaneGrid } from "./pane-grid.tsx";
 import { SessionTabs } from "./session-tabs.tsx";
 import styles from "./spaces.module.css";
@@ -98,6 +98,10 @@ function NewSessionButton({ place }: { readonly place: WorkspaceId | undefined }
 
 /** Narrow left rail: every session under the Inbox / Working / Away tabs. */
 export function SpacesRailView({ model }: { readonly model: RailModel }) {
+	useLayoutEffect(() => {
+		setSpacesRailRoot(model.root);
+		return () => setSpacesRailRoot(undefined);
+	}, [model.root]);
 	return (
 		<nav aria-label="Sessions" className={styles.rail} data-roam-spaces-rail="">
 			<SessionTabs model={model} />
