@@ -30,8 +30,8 @@ const NewSession: Command = { id: "pi.coding.new-session", title: codingMessages
 const ShowSidebar: Command = { id: "pi.coding.show-sidebar", title: codingMessages.message("showSidebar") };
 const HideSidebar: Command = { id: "pi.coding.hide-sidebar", title: codingMessages.message("hideSidebar") };
 
-/** The page items this bar shows at its end, in order: the plugins' panel buttons (`right-sidebar`, `bottom-terminals`). */
-const BAR_END_ITEMS: readonly string[] = ["pi-roam-right-sidebar.toggle", "pi-roam-bottom-terminals.toggle"];
+/** The page items this bar shows at its end, in order: the plugins' panel buttons (`bottom-terminals`). */
+const BAR_END_ITEMS: readonly string[] = ["pi-roam-bottom-terminals.toggle"];
 
 /** The title bar's place for the sidebar button, which only the rail's foot can draw: the sidebar's state is there. */
 const toggleSlot = {

@@ -1,7 +1,7 @@
 {
-	"name": "pi-roam-right-sidebar",
+	"name": "pi-roam-window-padding",
 	"version": "0.1.0",
-	"description": "A right sidebar for sessions: files and changes beside the chat.",
+	"description": "Even room between the window's edges and what is in it, clear of the round corners.",
 	"keywords": [
 		"pi-roam-plugin"
 	],

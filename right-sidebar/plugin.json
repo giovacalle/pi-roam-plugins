@@ -1,7 +1,0 @@
-{
-	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "pi-roam-right-sidebar",
-	"version": "0.1.0",
-	"title": "Right sidebar",
-	"description": "A right sidebar for sessions: files and changes beside the chat."
-}

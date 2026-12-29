@@ -4,7 +4,7 @@
  * drawn outside the app and take their place and width from its centre. */
 [data-coding-app]:where(:root:has([data-roam-status-bar]) *) {
 	box-sizing: border-box;
-	padding-block-end: 32px;
+	padding-block-end: calc(24px + var(--window-edge, 8px));
 }
 
 [data-coding-app]:where(:root:has([data-roam-status-bar]) *) > main {
@@ -20,7 +20,8 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	block-size: 32px;
+	block-size: calc(24px + var(--window-edge, 8px));
+	padding-block-end: var(--window-edge, 8px);
 	box-sizing: border-box;
 	background: var(--pilot-chrome, var(--semantic-color-background-canvas));
 	color: var(--semantic-color-text-secondary);
@@ -30,12 +31,17 @@
 
 .bar {
 	inset-inline: anchor(start) anchor(end);
-	padding-inline: 4px 8px;
+	padding-inline: 4px var(--window-edge, 8px);
+}
+
+/* The sidebar is hidden: the footer starts at the window's edge. */
+:root:has([data-coding-sidebar][data-collapsed]) .bar {
+	padding-inline-start: var(--window-edge, 8px);
 }
 
 .settings {
 	inset-inline: 0 anchor(start);
-	padding-inline: 8px;
+	padding-inline: var(--window-edge, 8px) 8px;
 }
 
 /* Another app is shown: no centre to stand under. */
