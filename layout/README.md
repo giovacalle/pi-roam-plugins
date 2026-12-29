@@ -1,0 +1,29 @@
+# Pi Roam layout
+
+The one plugin that reshapes Pi Roam's desktop look after Herdr: title strip, session sidebar and pane frames.
+
+## Variants
+
+`ACTIVE_VARIANT` at the top of `web.tsx` picks one:
+
+- `"spaces"` (active): dark shell. Title strip with the sidebar and new session buttons, session cards under Inbox /
+  Working / Away, framed panes.
+- `"pilot"`: compact top bar with a breadcrumb and tighter panes, Pi Roam's own look elsewhere.
+
+After any edit: `npm run format && npm run check && pi-roam plugin check . && pi-roam apply`.
+
+## Keys
+
+| Keys | Does |
+| --- | --- |
+| Cmd+N | New session |
+| Cmd+B | Show or hide the sidebar |
+
+Pi Roam reads them live from its own config, not from the plugin: `keybindings.json` here is the copy to install on a
+new machine, and to update when they change.
+
+```sh
+cp keybindings.json ~/.config/pi/server/default/keybindings.json
+```
+
+In the message box Cmd+B would be bold; `SpacesRailFootView` takes it first, only while Cmd+B is the sidebar's key.

@@ -1,0 +1,405 @@
+/* Variant A ("pilot chrome"): compact native-feeling top bar and tighter pane grid using Elanor tokens. */
+
+html[data-roam-layout="pilot"] header[data-roam-pilot-bar] {
+	box-sizing: border-box;
+	position: relative;
+	z-index: 2;
+	overflow: clip;
+	block-size: max(
+		var(--titlebar-area-height, 38px),
+		calc(var(--safe-area-inset-top, 0px) - var(--titlebar-area-y, 0px))
+	);
+	min-block-size: 38px;
+	margin-block-start: var(--titlebar-area-y, 0px);
+	padding-left: max(10px, var(--titlebar-area-x, 0px), var(--safe-area-inset-left, 0px));
+	padding-right: max(
+		12px,
+		calc(100% - var(--titlebar-area-x, 0px) - var(--titlebar-area-width, 100%)),
+		var(--safe-area-inset-right, 0px)
+	);
+	background: var(--semantic-color-background-surface);
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	inline-size: 100%;
+	block-size: 100%;
+	min-inline-size: 0;
+	overflow: hidden;
+}
+
+.brand {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 6px;
+	border-radius: 5px;
+	color: var(--semantic-color-text-primary);
+	text-decoration: none;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.01em;
+	white-space: nowrap;
+	flex: none;
+}
+
+.brand:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.badge {
+	font-size: 10px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	padding: 1px 5px;
+	border-radius: 4px;
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
+.sep {
+	inline-size: 1px;
+	block-size: 14px;
+	background: var(--semantic-color-border-secondary);
+	flex: none;
+}
+
+.items {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex: none;
+}
+
+.crumb {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	min-inline-size: 0;
+	flex: 1 1 0;
+	font-size: 12.5px;
+	overflow: hidden;
+}
+
+.crumbParent {
+	color: var(--semantic-color-text-secondary);
+	white-space: nowrap;
+	flex: none;
+}
+
+.crumbSlash {
+	color: var(--semantic-color-border-primary);
+	flex: none;
+}
+
+.crumbCurrent {
+	color: var(--semantic-color-text-primary);
+	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.end {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 0 1 auto;
+	min-inline-size: 0;
+	margin-inline-start: auto;
+}
+
+.end > :not(.machineChip) {
+	flex: none;
+}
+
+.machineChip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	border: 1px solid rgba(245, 158, 11, 0.45);
+	background: rgba(245, 158, 11, 0.12);
+	color: var(--semantic-color-text-primary);
+	font-size: 11.5px;
+	line-height: 1.4;
+	flex: 0 1 auto;
+	min-inline-size: 0;
+	max-inline-size: 240px;
+	overflow: hidden;
+	white-space: nowrap;
+}
+
+.machineChip > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+@media (max-width: 900px) {
+	.badge {
+		display: none;
+	}
+}
+
+@media (max-width: 720px) {
+	.crumb,
+	.sep {
+		display: none;
+	}
+
+	.machineChip {
+		max-inline-size: 160px;
+	}
+}
+
+.machineChip svg {
+	inline-size: 13px;
+	block-size: 13px;
+	flex: none;
+}
+
+.machineFolder {
+	color: var(--semantic-color-text-primary);
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-size: 11px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* Tighter pilot pane grid */
+.root {
+	display: flex;
+	flex: 1 1 0;
+	min-inline-size: 0;
+	min-block-size: 0;
+	block-size: 100%;
+	inline-size: 100%;
+}
+
+.splitRow {
+	display: flex;
+	flex-direction: row;
+	flex: 1 1 0;
+	min-inline-size: 0;
+	min-block-size: 0;
+}
+
+.splitCol {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 0;
+	min-inline-size: 0;
+	min-block-size: 0;
+}
+
+.child {
+	display: flex;
+	min-inline-size: 0;
+	min-block-size: 0;
+}
+
+.dividerRow {
+	flex: none;
+	inline-size: 3px;
+	margin: 0;
+	border: 0;
+	background: var(--semantic-color-border-secondary);
+	cursor: col-resize;
+	transition: background 120ms ease;
+}
+
+.dividerCol {
+	flex: none;
+	block-size: 3px;
+	margin: 0;
+	border: 0;
+	background: var(--semantic-color-border-secondary);
+	cursor: row-resize;
+	transition: background 120ms ease;
+}
+
+.dividerRow:hover,
+.dividerCol:hover {
+	background: var(--semantic-color-border-information);
+}
+
+.group {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 0;
+	min-inline-size: 0;
+	min-block-size: 0;
+	background: var(--semantic-color-background-canvas);
+}
+
+.groupFocused {
+	outline: none;
+}
+
+.tabStrip {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	block-size: 30px;
+	padding-inline: 6px;
+	background: var(--semantic-color-background-surface);
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	flex: none;
+	min-inline-size: 0;
+	overflow: hidden;
+	position: relative;
+	z-index: 1;
+}
+
+.tabList {
+	display: flex;
+	align-items: stretch;
+	gap: 2px;
+	min-inline-size: 0;
+	flex: 1 1 0;
+	block-size: 100%;
+	overflow-x: auto;
+	overflow-y: hidden;
+	scrollbar-width: none;
+}
+
+.tab {
+	display: inline-flex;
+	align-items: center;
+	flex: none;
+	overflow: hidden;
+	position: relative;
+	max-inline-size: 180px;
+	min-inline-size: 56px;
+	border-inline-end: 1px solid transparent;
+}
+
+.tabActive {
+	background: var(--semantic-color-background-canvas);
+	box-shadow: inset 0 -2px 0 var(--semantic-color-border-information);
+}
+
+.tabTitle {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.tabPending .tabTitle {
+	font-style: italic;
+}
+
+.tabButton {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	flex: 1 1 auto;
+	overflow: hidden;
+	white-space: nowrap;
+	padding: 0 8px;
+	block-size: 100%;
+	border: none;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font-size: 12px;
+	cursor: pointer;
+	min-inline-size: 0;
+}
+
+.tabActive .tabButton {
+	color: var(--semantic-color-text-primary);
+	font-weight: 500;
+}
+
+.tabIcon {
+	display: inline-flex;
+	align-items: center;
+	flex: none;
+}
+
+.tabIcon svg {
+	inline-size: 13px;
+	block-size: 13px;
+}
+
+.tabDot {
+	inline-size: 6px;
+	block-size: 6px;
+	border-radius: 999px;
+	background: var(--semantic-color-background-fill-selected);
+	flex: none;
+}
+
+.tabClose {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	inline-size: 18px;
+	block-size: 18px;
+	margin-inline-end: 4px;
+	border: none;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	cursor: pointer;
+	flex: none;
+}
+
+.tabClose:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.tabClose svg {
+	inline-size: 12px;
+	block-size: 12px;
+}
+
+.tabActions {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	flex: none;
+}
+
+.tabEnd {
+	display: inline-flex;
+	align-items: center;
+	flex: none;
+}
+
+.paneHeader {
+	flex: none;
+	padding: 4px 10px;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-surface);
+}
+
+.paneBody {
+	position: relative;
+	isolation: isolate;
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 0;
+	min-inline-size: 0;
+	min-block-size: 0;
+	overflow: hidden;
+}
+
+.panePanel {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 0;
+	min-inline-size: 0;
+	min-block-size: 0;
+	overflow: auto;
+}
+
+.paneHidden {
+	display: none;
+}

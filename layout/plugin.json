@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pi-roam-layout",
+	"version": "0.1.0",
+	"title": "Pi Roam layout",
+	"description": "Reshapes the desktop look after Herdr: title strip, session sidebar, pane frames."
+}

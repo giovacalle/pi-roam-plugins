@@ -1,0 +1,5 @@
+{
+	"pi.coding.new-session": { "add": ["mod+n"] },
+	"pi.coding.show-sidebar": { "add": ["mod+b"] },
+	"pi.coding.hide-sidebar": { "add": ["mod+b"] }
+}

@@ -1,0 +1,417 @@
+// The rail's Inbox / Working / Away tabs, after Herdr's sidebar: Working holds the sessions running now, Inbox every
+// other live one (failed and waiting first), Away the archived ones. Archive and Restore move a session between them.
+
+import type { EpochMs, SelectionRow, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
+import { ReadAt, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	ArchiveIcon,
+	BoltIcon,
+	CallSplitIcon,
+	ComputerIcon,
+	ErrorLine,
+	homePath,
+	InboxIcon,
+	navigate,
+	UnarchiveIcon,
+	useAction,
+	useArchived,
+	useNames,
+	usePreHold,
+	useSelection,
+	useWorkspace,
+} from "@earendil-works/pi-roam/v1/web";
+import type { RailModel, RailRow } from "@earendil-works/pi-roam/v1/web/coding";
+import { markOf, reasonOf, TimeAgo, useFailureWords } from "@earendil-works/pi-roam/v1/web/sessions";
+import { type ComponentType, type ReactNode, useMemo, useState } from "react";
+import { type SessionFacts, useSessionFacts } from "./session-facts.ts";
+import { RailSessions } from "./sessions-list.ts";
+import styles from "./spaces.module.css";
+
+const INFO = ["info"] as const;
+const SCREEN = { screen: CodingApp } as const;
+const TAB_KEY = "pi-roam-layout.rail-tab";
+
+const TABS = ["inbox", "working", "away"] as const;
+type TabId = (typeof TABS)[number];
+
+const TAB: Readonly<Record<TabId, { label: string; icon: ComponentType; empty: string }>> = {
+	inbox: { label: "Inbox", icon: InboxIcon, empty: "Inbox zero" },
+	working: { label: "Working", icon: BoltIcon, empty: "Nothing running right now" },
+	away: { label: "Away", icon: ArchiveIcon, empty: "Nothing archived" },
+};
+
+type SessionRow = SelectionRow<WorkspaceId>;
+type Status = "failed" | "needs-you" | "working" | "waiting" | "unread" | "idle";
+
+const STATUS_LABEL: Readonly<Record<Status, string>> = {
+	failed: "Failed",
+	"needs-you": "Needs you",
+	working: "Working",
+	waiting: "Waiting",
+	unread: "Done",
+	idle: "Idle",
+};
+
+/** Inbox order: what asks for the person first. */
+const URGENCY: readonly Status[] = ["failed", "needs-you", "unread", "idle", "waiting", "working"];
+
+/** The three tabs and the active one's list. */
+export function SessionTabs({ model }: { readonly model: RailModel }) {
+	const [tab, setTab] = useState(loadTab);
+	const live = useSelection(RailSessions, { workspace: model.root, ...SCREEN });
+	const archived = useArchived(model.root, SCREEN);
+
+	const { inbox, working } = useMemo(() => splitLive(live.kind === "ready" ? live.rows : []), [live]);
+	const away = useMemo(
+		() => (archived.kind === "ready" ? archived.rows.filter((row) => row.kind === SessionWorkspace.name) : []),
+		[archived],
+	);
+	const top = inbox[0];
+	const urgency = top === undefined ? "idle" : statusOf(top);
+	const tone: Readonly<Record<TabId, Status>> = {
+		inbox: urgency,
+		working: working.length > 0 ? "working" : "idle",
+		away: "idle",
+	};
+	const count: Readonly<Record<TabId, number>> = {
+		inbox: inbox.length,
+		working: working.length,
+		away: away.length,
+	};
+	const list = tab === "away" ? archived : live;
+	const rows = tab === "working" ? working : inbox;
+	const paging = useAction();
+
+	const pick = (next: TabId) => {
+		setTab(next);
+		saveTab(next);
+	};
+
+	return (
+		<section aria-label="Sessions" className={styles.section}>
+			<div className={styles.tabs} data-roam-session-tabs="">
+				{TABS.map((id) => {
+					const { label, icon: Icon } = TAB[id];
+					const more =
+						(id === "away" ? archived : live).kind === "ready" && hasMore(id === "away" ? archived : live);
+					return (
+						<button
+							aria-pressed={tab === id}
+							className={styles.sessionTab}
+							data-tab={id}
+							data-tone={tone[id]}
+							key={id}
+							onClick={() => pick(id)}
+							type="button"
+						>
+							<Icon />
+							<span className={styles.sessionTabLabel}>{label}</span>
+							<span className={styles.sessionTabCount}>
+								{count[id]}
+								{more ? "+" : ""}
+							</span>
+						</button>
+					);
+				})}
+			</div>
+
+			{list.kind === "loading" ? (
+				<div className={styles.emptyHint}>Loading…</div>
+			) : list.kind === "failed" ? (
+				<ErrorLine text={list.error} />
+			) : list.kind === "unavailable" ? (
+				<div className={styles.emptyHint}>Not available</div>
+			) : count[tab] === 0 ? (
+				<div className={styles.emptyHint}>{TAB[tab].empty}</div>
+			) : (
+				<ul className={styles.sessionList}>
+					{tab === "away"
+						? away.map((row) => (
+								<AwayItem
+									archivedAt={row.archivedAt}
+									key={row.workspace}
+									name={row.name}
+									parent={row.parent}
+									root={model.root}
+									session={row.workspace}
+								/>
+							))
+						: rows.map((row) => <LiveItem key={row.row} model={model} row={row} />)}
+				</ul>
+			)}
+			{list.kind === "ready" && list.moreAfter ? (
+				<button className={styles.moreBtn} onClick={() => paging.run(list.more)} type="button">
+					Show more
+				</button>
+			) : null}
+		</section>
+	);
+}
+
+function LiveItem({ row, model }: { readonly row: SessionRow; readonly model: RailModel }) {
+	const railRow = useMemo(() => railRowOf(row), [row]);
+	const selected = model.state.useSelected(railRow);
+	const preHold = usePreHold();
+	const status = statusOf(row);
+	const reason = status === "failed" ? reasonOf(row) : undefined;
+	const why = useFailureWords(reason === undefined ? undefined : { reason }) ?? reason;
+	const facts = useSessionFacts(row.row, row.touchedAt);
+	const detail = why ?? facts.step;
+
+	return (
+		<SessionCard
+			archive
+			beforeMove={() => {
+				// Leave the session before it goes, so the main area never shows "Not available".
+				if (selected) navigate(homePath([], CodingApp));
+			}}
+			detail={detail}
+			facts={facts}
+			name={row.name}
+			parent={row.parent}
+			root={model.root}
+			session={row.row}
+			status={status}
+			time={<TimeAgo at={row.touchedAt} className={styles.sessionTime} />}
+			word={STATUS_LABEL[status]}
+		>
+			{(text) => (
+				<a
+					aria-current={selected ? "page" : undefined}
+					className={`${styles.sessionLink} ${selected ? styles.sessionLinkActive : ""}`}
+					data-coding-row={row.row}
+					data-session-status={status}
+					href={model.linkOf(railRow)}
+					onPointerDown={(event) => {
+						if (event.button === 0) model.press(railRow, preHold);
+					}}
+					title={[row.name, detail, facts.folderPath].filter(Boolean).join("\n")}
+				>
+					{text}
+				</a>
+			)}
+		</SessionCard>
+	);
+}
+
+function AwayItem({
+	session,
+	parent,
+	root,
+	name,
+	archivedAt,
+}: {
+	readonly session: WorkspaceId;
+	readonly parent: WorkspaceId;
+	readonly root: WorkspaceId;
+	readonly name: string;
+	readonly archivedAt: EpochMs;
+}) {
+	return (
+		<SessionCard
+			archive={false}
+			name={name}
+			parent={parent}
+			root={root}
+			session={session}
+			status="idle"
+			time={<TimeAgo at={archivedAt} className={styles.sessionTime} />}
+			word="Archived"
+		>
+			{(text) => (
+				<div className={`${styles.sessionLink} ${styles.sessionAway}`} title={name}>
+					{text}
+				</div>
+			)}
+		</SessionCard>
+	);
+}
+
+/**
+ * One session's card, after Herdr's: name and status; project or folder, git branch and time; then, only when
+ * there is something to say, what it does now (or why it failed), its remote machine and its subagents. Its labelled Archive or Restore button takes the
+ * time's place on hover.
+ */
+function SessionCard({
+	session,
+	parent,
+	root,
+	name,
+	status,
+	word,
+	time,
+	facts,
+	detail,
+	archive,
+	beforeMove,
+	children,
+}: {
+	readonly session: WorkspaceId;
+	readonly parent: WorkspaceId;
+	readonly root: WorkspaceId;
+	readonly name: string;
+	readonly status: Status;
+	readonly word: string;
+	readonly time: ReactNode;
+	readonly facts?: SessionFacts;
+	readonly detail?: string | undefined;
+	readonly archive: boolean;
+	readonly beforeMove?: () => void;
+	readonly children: (text: ReactNode) => ReactNode;
+}) {
+	const names = useNames();
+	const place = useWorkspace(parent, INFO);
+	const held = place.kind === "ready" ? place.held : undefined;
+	const action = useAction(held);
+	const move = held?.can.move;
+	const info = held?.data.info;
+	const placeName = parent === root || info === undefined ? undefined : names.place(info.kind, info.name);
+	const label = archive ? "Archive" : "Restore";
+
+	return (
+		<li className={styles.sessionItem}>
+			{children(
+				<>
+					<span className={styles.sessionLine}>
+						<span className={styles.sessionText}>{name}</span>
+						<span className={styles.sessionStatus} data-status={status}>
+							<span aria-hidden="true" className={styles.statusDot} data-status={status} />
+							{word}
+						</span>
+					</span>
+					<span className={styles.sessionMeta}>
+						<span className={styles.sessionPlace}>{placeName ?? facts?.folder ?? "No project"}</span>
+						{facts?.branch ? (
+							<span className={styles.sessionFact} title={`Branch ${facts.branch}`}>
+								<CallSplitIcon />
+								<span>{facts.branch}</span>
+							</span>
+						) : null}
+						{time}
+					</span>
+					<SessionExtras detail={detail} facts={facts} status={status} />
+				</>,
+			)}
+			{move === undefined ? null : (
+				<button
+					aria-label={`${label} ${name}`}
+					className={styles.sessionMove}
+					onClick={() =>
+						action.run((ctx) => {
+							beforeMove?.();
+							return move.archiveWorkspace({ workspace: session, archived: archive }, ctx);
+						})
+					}
+					title={archive ? "Move this session to Away" : "Bring this session back to Inbox"}
+					type="button"
+				>
+					{archive ? <ArchiveIcon /> : <UnarchiveIcon />}
+					{label}
+				</button>
+			)}
+			<ErrorLine text={action.error} />
+		</li>
+	);
+}
+
+/** The card's third line; nothing when there is nothing to say. */
+function SessionExtras({
+	facts,
+	detail,
+	status,
+}: {
+	readonly facts: SessionFacts | undefined;
+	readonly detail: string | undefined;
+	readonly status: Status;
+}) {
+	const machine = facts?.machine;
+	const { total, running, failed } = facts?.subagents ?? { total: 0, running: 0, failed: 0 };
+	if (!detail && !machine && total === 0) return null;
+	return (
+		<span className={styles.sessionMeta}>
+			{detail ? (
+				<span className={styles.sessionDetail} data-status={status}>
+					{detail}
+				</span>
+			) : null}
+			{machine ? (
+				<span className={styles.sessionFact}>
+					<ComputerIcon />
+					<span>{machine}</span>
+				</span>
+			) : null}
+			{total > 0 ? (
+				<span className={styles.sessionSubagents}>
+					<span
+						aria-hidden="true"
+						className={styles.statusDot}
+						data-status={failed > 0 ? "failed" : running > 0 ? "working" : "idle"}
+					/>
+					{running > 0 ? `${running}/${total}` : total} {total === 1 ? "subagent" : "subagents"}
+				</span>
+			) : null}
+		</span>
+	);
+}
+
+function hasMore(list: { readonly kind: string; readonly moreAfter?: boolean }): boolean {
+	return list.moreAfter === true;
+}
+
+function splitLive(rows: readonly SessionRow[]) {
+	const working = rows.filter(isRunning);
+	const inbox = rows
+		.filter((row) => !isRunning(row))
+		.sort((a, b) => URGENCY.indexOf(statusOf(a)) - URGENCY.indexOf(statusOf(b)));
+	return { inbox, working };
+}
+
+function isRunning(row: SessionRow): boolean {
+	const status = statusOf(row);
+	return status === "working" || status === "waiting";
+}
+
+function statusOf(row: SessionRow): Status {
+	if (row.attention === "needs-you") return "needs-you";
+	const mark = markOf(row);
+	if (mark === "failed") return mark;
+	// The main conversation rests while its subagents still work: Herdr's "Waiting".
+	const { run, busy, answeredAt } = row.summary ?? {};
+	if (run !== "busy" && typeof busy === "number" && busy > 0) return "waiting";
+	// `markOf` never says unread for a session with no read mark: one whose first answer came while the person was away.
+	if (mark === "idle" && row.marks[ReadAt.name] === undefined && typeof answeredAt === "number" && answeredAt > 0) {
+		return "unread";
+	}
+	return mark;
+}
+
+/** The rail row the model links, selects and pre-holds by (a Selection names only the session's parent). */
+function railRowOf({ row, kind, name, parent, touchedAt, attention, summary, marks }: SessionRow): RailRow {
+	return {
+		kind: "workspace",
+		workspace: row,
+		workspaceKind: kind,
+		name,
+		path: [parent, row],
+		presence: { kind: "present", touchedAt, attention, summary, marks },
+		access: undefined,
+	};
+}
+
+function loadTab(): TabId {
+	try {
+		const saved = localStorage.getItem(TAB_KEY);
+		return TABS.find((id) => id === saved) ?? "inbox";
+	} catch {
+		return "inbox";
+	}
+}
+
+function saveTab(tab: TabId): void {
+	try {
+		localStorage.setItem(TAB_KEY, tab);
+	} catch {
+		// Storage is off: the tab lasts until the page reloads.
+	}
+}
