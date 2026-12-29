@@ -1,0 +1,581 @@
+// The editor, a session's side entry: a tab per file (`EditorPaneView`), and a tab with no file choosing one. A file's
+// tab reads the file through `TextFile` (`contract.ts`), shows it in CodeMirror, saves it with the snapshot it was
+// read from, and polls the file's size and last change on disk: a change made otherwise reloads a clean buffer by
+// itself, and a dirty one shows the conflict banner (reload theirs, or save mine over it). Unsaved edits are kept in a
+// page slot (`draft.ts`) so they outlive a tab switch and a plugin reload; a full storage says so.
+
+import { lastName, parentPath, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import {
+	slotOf,
+	useAction,
+	useCommand,
+	useComponent,
+	useHeld,
+	useHost,
+	useMessages,
+	useSheet,
+	type ViewRoute,
+} from "@earendil-works/pi-roam/v1/web";
+import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
+import { FilePicker } from "@earendil-works/pi-roam/v1/web/files";
+import { useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
+import { type SidePartProps, useSessionSide } from "@earendil-works/pi-roam/v1/web/transcript";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { CodeEditor } from "./code-editor.tsx";
+import { languageOf } from "./code-language.ts";
+import { type Encoding, type Eol, type FileText, type ReadAnswer, type RefusalReason, TextFile } from "./contract.ts";
+import { OpenFile, SaveFile, TextEditorPane } from "./contract.web.ts";
+import { type Draft, DraftSlot, draftPart } from "./draft.ts";
+import styles from "./editor.module.css";
+import { normalizeEol } from "./file-text.ts";
+import { messages } from "./messages.ts";
+import type { EditorSpot } from "./route.ts";
+
+/** How often an open file's size and last change on disk are asked for: a change made otherwise shows within it. */
+const POLL_MS = 3000;
+
+/** How long after the last keystroke an unsaved draft is written to its page slot. */
+const DRAFT_MS = 700;
+
+/** No state member of `TextFile` is read: the tab calls methods only. */
+const NO_READ = [] as const;
+
+/** An open file: its text now, the text it had when read or last saved, and the snapshot a save compares against. */
+type Open = {
+	readonly kind: "open";
+	readonly value: string;
+	readonly saved: string;
+	readonly base: string;
+	readonly encoding: Encoding;
+	readonly eol: Eol;
+	readonly size: number;
+	readonly mtimeMs: number;
+};
+
+/** A tab's state: loading, an open file, or why there is none. */
+type State =
+	| { readonly kind: "loading" }
+	| { readonly kind: "refused"; readonly reason: RefusalReason; readonly size?: number }
+	| Open;
+
+/** The editor tab of session `session` at its route's spot: a file's editor, or the picker. */
+export function EditorPaneView({ session, conversation, route }: SidePartProps<EditorSpot | undefined>) {
+	const spot = route.value;
+	if (spot === undefined) return <PickerTab conversation={conversation} route={route} session={session} />;
+	return <FileTab key={`${spot.machine}\u001f${spot.path}`} session={session} spot={spot} />;
+}
+
+/** The tab with no file: pick a machine (the session's one first), then a file to edit in a tab of its own. */
+function PickerTab({
+	conversation,
+	route,
+	session,
+}: {
+	readonly conversation: SidePartProps<EditorSpot | undefined>["conversation"];
+	readonly route: ViewRoute<EditorSpot | undefined>;
+	readonly session: SessionId;
+}) {
+	const { t } = useMessages(messages);
+	const where = useConversationLocation(session, conversation);
+	const machines = useMachines(session as unknown as WorkspaceId);
+	const Picker = useComponent(FilePicker);
+	const sheet = useSheet();
+	const rows = machines.kind === "ready" ? machines.rows.filter((row) => row.access === "use") : [];
+	const preferred = where.kind === "ready" ? where.chosen?.machine : undefined;
+	const [picked, setPicked] = useState<MachineId | undefined>(undefined);
+	const active =
+		picked !== undefined && rows.some((row) => row.machine === picked)
+			? picked
+			: preferred !== undefined && rows.some((row) => row.machine === preferred)
+				? preferred
+				: rows[0]?.machine;
+	const start =
+		where.kind === "ready" && where.chosen !== null && where.chosen.machine === active
+			? where.chosen.folder
+			: undefined;
+	return (
+		<section className={styles.picker} data-text-editor-picker="">
+			<h3 className={styles.pickerTitle}>{t("pickTitle")}</h3>
+			<p className={styles.pickerNote}>{t("pickStart")}</p>
+			{rows.length > 1 ? (
+				<div className={styles.machines}>
+					{rows.map((row) => (
+						<button
+							aria-pressed={row.machine === active}
+							className={styles.machine}
+							key={row.machine}
+							onClick={() => setPicked(row.machine)}
+							type="button"
+						>
+							{row.name}
+						</button>
+					))}
+				</div>
+			) : null}
+			<button
+				className={styles.primary}
+				data-text-editor-pick=""
+				disabled={active === undefined || Picker === undefined}
+				onClick={() => sheet.open("pick")}
+				type="button"
+			>
+				{t("pickFile")}
+			</button>
+			{sheet.isOpen("pick") && active !== undefined && Picker !== undefined ? (
+				<Picker
+					machine={active}
+					onClose={sheet.close}
+					onPick={(path) => {
+						sheet.close();
+						route.go({ machine: active, path });
+					}}
+					start={start}
+					workspace={session}
+				/>
+			) : null}
+		</section>
+	);
+}
+
+/** The editor of one file: read, edit, save, reload on a change made otherwise, conflicts. */
+function FileTab({ session, spot }: { readonly session: SessionId; readonly spot: EditorSpot }) {
+	const { t } = useMessages(messages);
+	const host = useHost();
+	const side = useSessionSide();
+	const hold = useHeld(TextFile, { workspace: session as unknown as WorkspaceId, machine: spot.machine }, NO_READ);
+	const plain = hold.kind === "ready" ? hold.held.plain : undefined;
+	const loadAction = useAction();
+	const saveAction = useAction();
+	const pollAction = useAction();
+	const Picker = useComponent(FilePicker);
+	const sheet = useSheet();
+	const part = draftPart(session, spot.machine, spot.path);
+	const draft = useMemo(() => slotOf(host, DraftSlot, part), [host, part]);
+	const draftReady = useSyncExternalStore(draft.subscribe, draft.ready);
+	const [state, setState] = useState<State>({ kind: "loading" });
+	const [conflict, setConflict] = useState<ReadAnswer | undefined>(undefined);
+	const [notice, setNotice] = useState<string | undefined>(undefined);
+	const [problem, setProblem] = useState<string | undefined>(undefined);
+	const [draftKept, setDraftKept] = useState(true);
+	const [saving, setSaving] = useState(false);
+	// The latest state and conflict, read by the timers' callbacks (which keep no old closure).
+	const stateRef = useRef(state);
+	useLayoutEffect(() => {
+		stateRef.current = state;
+	});
+	const conflictRef = useRef(conflict);
+	useLayoutEffect(() => {
+		conflictRef.current = conflict;
+	});
+	const savingRef = useRef(false);
+	// A counter a save or an applied disk change moves: a poll answered from before it is dropped.
+	const epoch = useRef(0);
+	// An unsaved draft waiting to be written (the debounce's timer, or the tab's unmount).
+	const pendingDraft = useRef<Draft | null>(null);
+	const wroteDraft = useRef(false);
+
+	/** The file's words for a refusal (`size` for one too large). */
+	const refusalText = (reason: RefusalReason, size?: number): string => {
+		switch (reason) {
+			case "binary":
+				return t("refusedBinary");
+			case "mixed-eol":
+				return t("refusedMixed");
+			case "too-large":
+				return t("refusedLarge", t("size", size ?? 0));
+			case "missing":
+				return t("refusedMissing");
+			case "is-directory":
+				return t("refusedFolder");
+			default:
+				return t("refusedUnreadable");
+		}
+	};
+
+	/** Drops the draft of this file: nothing unsaved is left. */
+	const clearDraft = () => {
+		pendingDraft.current = null;
+		wroteDraft.current = false;
+		draft.remove();
+	};
+
+	/** A clean buffer takes the file's text as it is on disk now. */
+	const take = (answer: FileText) => {
+		clearDraft();
+		setState({
+			kind: "open",
+			value: answer.text,
+			saved: answer.text,
+			base: answer.base,
+			encoding: answer.encoding,
+			eol: answer.eol,
+			size: answer.size,
+			mtimeMs: answer.mtimeMs,
+		});
+		setConflict(undefined);
+	};
+
+	/** What the disk says now, against the buffer: clean reloads, dirty shows the conflict. */
+	const applyDisk = (answer: ReadAnswer) => {
+		const open = stateRef.current.kind === "open" ? stateRef.current : undefined;
+		if (open === undefined) return;
+		epoch.current++;
+		if (answer.kind === "text") {
+			if (answer.base === open.base) {
+				setState({ ...open, size: answer.size, mtimeMs: answer.mtimeMs });
+				return;
+			}
+			if (open.value === open.saved) {
+				take(answer);
+				setNotice(t("reloaded"));
+			} else {
+				setConflict(answer);
+			}
+			return;
+		}
+		if (open.value === open.saved) {
+			clearDraft();
+			setState({ kind: "refused", reason: answer.reason, size: answer.size });
+			setConflict(undefined);
+		} else {
+			setConflict(answer);
+		}
+	};
+	const applyDiskRef = useRef(applyDisk);
+	useLayoutEffect(() => {
+		applyDiskRef.current = applyDisk;
+	});
+
+	/** The first read of the file: its text, or a draft kept from before (a tab switched away from, a plugin reload). */
+	const loadFile = useEffectEvent(async (reader: NonNullable<typeof plain>, live: () => boolean) => {
+		const result = await loadAction.overlap((ctx) => reader.read({ path: spot.path }, ctx));
+		if (!live() || result.kind !== "done") {
+			if (live() && result.kind === "failed") setProblem(result.error ?? t("refusedUnreadable"));
+			return;
+		}
+		const answer = result.value;
+		if (answer.kind === "refused") {
+			setState({ kind: "refused", reason: answer.reason, size: answer.size });
+			return;
+		}
+		const kept = draft.read();
+		if (kept.at > 0 && kept.text !== answer.text) {
+			// A draft kept from before: its base is what its edits started from, never this read's.
+			setState({
+				kind: "open",
+				value: normalizeEol(kept.text),
+				saved: answer.text,
+				base: kept.base,
+				encoding: kept.encoding,
+				eol: kept.eol,
+				size: answer.size,
+				mtimeMs: answer.mtimeMs,
+			});
+			if (kept.base !== answer.base) {
+				setConflict(answer);
+				setNotice(undefined);
+			}
+			wroteDraft.current = true;
+			return;
+		}
+		if (kept.at > 0) draft.remove();
+		take(answer);
+	});
+	useEffect(() => {
+		if (plain === undefined || !draftReady) return;
+		let live = true;
+		void loadFile(plain, () => live);
+		return () => {
+			live = false;
+		};
+	}, [plain, draftReady]);
+
+	/** Asks the disk: its size and last change; when they differ from what this tab knows, reads the file and applies it. */
+	const check = useEffectEvent(async (reader: NonNullable<typeof plain>, force: boolean) => {
+		if (savingRef.current || (!force && document.hidden)) return;
+		const seen = epoch.current;
+		const stamped = await pollAction.overlap((ctx) => reader.stamp({ path: spot.path }, ctx));
+		if (stamped.kind !== "done" || seen !== epoch.current) return;
+		const open = stateRef.current.kind === "open" ? stateRef.current : undefined;
+		if (open === undefined) return;
+		const stamp = stamped.value;
+		if (stamp.kind === "refused") return;
+		if (stamp.kind === "present" && stamp.size === open.size && stamp.mtimeMs === open.mtimeMs) return;
+		const read = await pollAction.overlap((ctx) => reader.read({ path: spot.path }, ctx));
+		if (read.kind !== "done" || seen !== epoch.current) return;
+		applyDiskRef.current(read.value);
+	});
+	useEffect(() => {
+		if (plain === undefined || state.kind !== "open") return;
+		let live = true;
+		let busy = false;
+		const tick = (force: boolean) => {
+			if (busy || !live) return;
+			busy = true;
+			void check(plain, force).finally(() => {
+				busy = false;
+			});
+		};
+		const timer = setInterval(() => tick(false), POLL_MS);
+		const onSignal = () => tick(true);
+		document.addEventListener("visibilitychange", onSignal);
+		window.addEventListener("focus", onSignal);
+		return () => {
+			live = false;
+			clearInterval(timer);
+			document.removeEventListener("visibilitychange", onSignal);
+			window.removeEventListener("focus", onSignal);
+		};
+	}, [plain, state.kind]);
+
+	// The draft: written to its page slot after a pause in typing, and when the tab unmounts.
+	useEffect(() => {
+		if (state.kind !== "open" || !draftReady) return;
+		if (state.value === state.saved) {
+			if (wroteDraft.current) {
+				pendingDraft.current = null;
+				wroteDraft.current = false;
+				draft.remove();
+				setDraftKept(true);
+			}
+			return;
+		}
+		const next: Draft = {
+			text: state.value,
+			base: state.base,
+			encoding: state.encoding,
+			eol: state.eol,
+			at: Date.now(),
+		};
+		pendingDraft.current = next;
+		const timer = setTimeout(() => {
+			const kept = draft.set(next);
+			pendingDraft.current = null;
+			wroteDraft.current = true;
+			setDraftKept(kept);
+		}, DRAFT_MS);
+		return () => clearTimeout(timer);
+	}, [state, draftReady, draft]);
+	useEffect(
+		() => () => {
+			const pending = pendingDraft.current;
+			if (pending !== null) {
+				draft.set(pending);
+				pendingDraft.current = null;
+			}
+		},
+		[draft],
+	);
+
+	// The notice under the toolbar goes by itself.
+	useEffect(() => {
+		if (notice === undefined) return;
+		const timer = setTimeout(() => setNotice(undefined), 4000);
+		return () => clearTimeout(timer);
+	}, [notice]);
+
+	/** Saves the buffer as it is, against `base` (the buffer's own, or the conflict's current one to overwrite). */
+	const save = async (baseOverride?: string) => {
+		const open = stateRef.current;
+		if (open.kind !== "open" || plain === undefined) return;
+		if (baseOverride === undefined && open.value === open.saved && conflictRef.current === undefined) return;
+		const text = normalizeEol(open.value);
+		const base = baseOverride ?? open.base;
+		setSaving(true);
+		savingRef.current = true;
+		setProblem(undefined);
+		const result = await saveAction.run((ctx) =>
+			plain.save({ path: spot.path, text, base, encoding: open.encoding, eol: open.eol }, ctx),
+		);
+		setSaving(false);
+		savingRef.current = false;
+		if (result.kind === "busy") return;
+		if (result.kind === "failed") {
+			setProblem(result.error ?? t("refusedUnreadable"));
+			return;
+		}
+		epoch.current++;
+		const answer = result.value;
+		switch (answer.kind) {
+			case "saved":
+			case "unchanged":
+				pendingDraft.current = null;
+				wroteDraft.current = false;
+				draft.remove();
+				setState({
+					kind: "open",
+					value: text,
+					saved: text,
+					base: answer.base,
+					encoding: open.encoding,
+					eol: open.eol,
+					size: answer.size,
+					mtimeMs: answer.mtimeMs,
+				});
+				setConflict(undefined);
+				setDraftKept(true);
+				setNotice(t("saved"));
+				break;
+			case "conflict":
+				setConflict(answer.current);
+				break;
+			case "refused":
+				setProblem(refusalText(answer.reason, answer.size));
+				break;
+		}
+	};
+
+	useCommand(SaveFile, state.kind === "open" && side !== undefined ? () => void save() : undefined);
+	useCommand(OpenFile, side === undefined ? undefined : () => sheet.open("open"));
+
+	/** Reloads the file as it is on disk now, dropping this tab's edits. */
+	const reloadTheirs = () => {
+		const current = conflictRef.current;
+		if (current === undefined) return;
+		if (current.kind === "text") {
+			take(current);
+			setNotice(t("reloaded"));
+		} else {
+			clearDraft();
+			setState({ kind: "refused", reason: current.reason, size: current.size });
+			setConflict(undefined);
+		}
+	};
+
+	/** Saves this tab's text over what is on disk now (the conflict's current bytes as the base). */
+	const overwriteTheirs = () => {
+		const current = conflictRef.current;
+		if (current === undefined) return;
+		const base = current.kind === "text" ? current.base : current.reason === "missing" ? "" : current.base;
+		if (base === undefined) return;
+		setConflict(undefined);
+		void save(base);
+	};
+
+	const open = state.kind === "open" ? state : undefined;
+	const dirty = open !== undefined && open.value !== open.saved;
+	const conflictCanOverwrite =
+		conflict !== undefined &&
+		(conflict.kind === "text" || conflict.reason === "missing" || conflict.base !== undefined);
+	const notReady = hold.kind === "unavailable" ? hold.why : hold.kind === "failed" ? hold.error : undefined;
+
+	return (
+		<section className={styles.file} data-text-editor-file={spot.path}>
+			<header className={styles.bar}>
+				<span className={styles.name} title={spot.path}>
+					{lastName(spot.path)}
+				</span>
+				<span className={styles.path} title={spot.path}>
+					{spot.path}
+				</span>
+				<span className={styles.spacer} />
+				{notice === undefined ? null : (
+					<output className={styles.notice} data-text-editor-notice="">
+						{notice}
+					</output>
+				)}
+				{dirty ? (
+					<span className={styles.unsaved} data-text-editor-dirty="">
+						{t("unsaved")}
+					</span>
+				) : null}
+				<button
+					className={styles.primary}
+					data-text-editor-save=""
+					disabled={!dirty || saving || plain === undefined}
+					onClick={() => void save()}
+					type="button"
+				>
+					{saving ? t("saving") : t("saveButton")}
+				</button>
+				<button
+					className={styles.button}
+					data-text-editor-open=""
+					disabled={side === undefined || Picker === undefined}
+					onClick={() => sheet.open("open")}
+					type="button"
+				>
+					{t("openOther")}
+				</button>
+			</header>
+			{notReady === undefined ? null : (
+				<output className={styles.error} data-text-editor-denied="">
+					{notReady}
+				</output>
+			)}
+			{problem === undefined ? null : (
+				<output className={styles.error} data-text-editor-problem="">
+					{problem}
+				</output>
+			)}
+			{conflict === undefined ? null : (
+				<div className={styles.conflict} data-text-editor-conflict="">
+					<span className={styles.conflictTitle}>{t("conflictTitle")}</span>
+					<span className={styles.conflictText}>
+						{conflict.kind === "text"
+							? t("conflictText")
+							: conflict.reason === "missing"
+								? t("conflictDeleted")
+								: t("conflictGone")}
+					</span>
+					<span className={styles.conflictActions}>
+						<button
+							className={styles.button}
+							data-text-editor-reload=""
+							disabled={saving}
+							onClick={reloadTheirs}
+							type="button"
+						>
+							{t("conflictReload")}
+						</button>
+						{conflictCanOverwrite ? (
+							<button
+								className={styles.button}
+								data-text-editor-overwrite=""
+								disabled={saving}
+								onClick={overwriteTheirs}
+								type="button"
+							>
+								{t("conflictOverwrite")}
+							</button>
+						) : null}
+					</span>
+				</div>
+			)}
+			{!draftKept ? (
+				<output className={styles.warn} data-text-editor-draftlost="">
+					{t("draftLost")}
+				</output>
+			) : null}
+			{state.kind === "loading" ? <p className={styles.note}>{t("loading")}</p> : null}
+			{state.kind === "refused" ? (
+				<output className={styles.note} data-text-editor-refused={state.reason}>
+					{refusalText(state.reason, state.size)}
+				</output>
+			) : null}
+			{open === undefined ? null : (
+				<CodeEditor
+					className={styles.editor}
+					label={spot.path}
+					language={languageOf(spot.path)}
+					onChange={(next) => setState((now) => (now.kind === "open" ? { ...now, value: next } : now))}
+					testId={spot.path}
+					value={open.value}
+				/>
+			)}
+			{sheet.isOpen("open") && Picker !== undefined && side !== undefined ? (
+				<Picker
+					machine={spot.machine}
+					onClose={sheet.close}
+					onPick={(path) => {
+						sheet.close();
+						side.open(TextEditorPane, { machine: spot.machine, path }, { pending: false });
+					}}
+					start={parentPath(spot.path)}
+					workspace={session}
+				/>
+			) : null}
+		</section>
+	);
+}
