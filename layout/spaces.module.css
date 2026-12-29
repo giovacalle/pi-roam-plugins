@@ -191,6 +191,8 @@ html[data-roam-layout="spaces"] [data-composer] [data-composer-field] {
 
 .barEnd {
 	display: flex;
+	align-items: center;
+	gap: 4px;
 	margin-inline-start: auto;
 }
 

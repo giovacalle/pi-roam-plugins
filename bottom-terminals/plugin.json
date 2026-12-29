@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pi-roam-bottom-terminals",
+	"version": "0.1.0",
+	"title": "Bottom terminals",
+	"description": "A terminal panel at the bottom of a session, over Pi Roam's own terminals.",
+	"requires": ["pi.terminals"]
+}
