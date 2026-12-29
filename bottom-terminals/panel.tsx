@@ -4,7 +4,8 @@
 // terminal shown is kept per session. The pane is drawn at the first opening and then kept mounted, hidden while the
 // panel is closed (as Pi Roam's own pane grid keeps it): drawing it again would detach the view, lose the scrollback
 // on the page and drop the input queued behind a resize. Closing ends nothing: the terminal runs on its machine's
-// daemon.
+// daemon. The focus follows the panel (`panel-focus.ts`): opening it or a terminal shown in it focuses the terminal,
+// closing it gives the focus back to the message box, and a reload with the panel open leaves the focus alone.
 
 import { bool, num, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
@@ -24,9 +25,18 @@ import { TitleBarItem } from "@earendil-works/pi-roam/v1/web/chrome";
 import { useHostedView } from "@earendil-works/pi-roam/v1/web/kit";
 import { TerminalsPane } from "@earendil-works/pi-roam/v1/web/terminals";
 import { type SessionPart, SessionParts, type SideCommandsProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { type PointerEvent as ReactPointerEvent, useCallback, useLayoutEffect, useState } from "react";
+import {
+	type PointerEvent as ReactPointerEvent,
+	type RefObject,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { messages } from "./messages.ts";
 import styles from "./panel.module.css";
+import { focusMessageBox, givesFocusBack, mayTakeTerminalFocus } from "./panel-focus.ts";
 import { roomOf, shownHeight } from "./panel-height.ts";
 import { bottomTerminalsPlugin } from "./plugin.ts";
 
@@ -48,6 +58,9 @@ const Piece = web.pageSlot<readonly string[]>("piece", { initial: [] });
 
 type SideView = Extract<SessionPart, { readonly slot: "side" }>;
 
+/** Where the person's last press of the button or key asks the focus to go, once the panel has taken its new state. */
+type FocusWant = "panel" | "message" | undefined;
+
 export function BottomTerminals({ session, conversation }: SideCommandsProps<undefined>) {
 	const narrow = useNarrowViewport();
 	// A session placed in another app's pane has no title bar for the button, and too little room.
@@ -58,13 +71,23 @@ export function BottomTerminals({ session, conversation }: SideCommandsProps<und
 	const [open, setOpen] = usePageSlot(Open);
 	// Drawn when first opened and then kept mounted, hidden while closed (see the file's head).
 	const [seen, setSeen] = useState(false);
-	useCommand(ToggleBottomTerminals, hidden ? undefined : () => setOpen((now) => !now));
+	// The focus moves only for a press of the person's own: a stored `open` arriving after a reload, or another
+	// session's frame mounting, leaves the focus where it is.
+	const wanted = useRef<FocusWant>(undefined);
+	const toggle = () => {
+		const next = !open;
+		wanted.current = next ? "panel" : "message";
+		setOpen(next);
+	};
+	useCommand(ToggleBottomTerminals, hidden ? undefined : toggle);
 	if (hidden || view === undefined) return null;
 	if (open && !seen) setSeen(true);
 	return (
 		<>
-			<Toggle onToggle={() => setOpen((now) => !now)} open={open} />
-			{open || seen ? <Panel conversation={conversation} open={open} session={session} view={view} /> : null}
+			<Toggle onToggle={toggle} open={open} />
+			{open || seen ? (
+				<Panel conversation={conversation} open={open} session={session} view={view} wanted={wanted} />
+			) : null}
 		</>
 	);
 }
@@ -81,6 +104,7 @@ function Toggle({ open, onToggle }: { readonly open: boolean; readonly onToggle:
 				aria-expanded={open}
 				aria-label={label}
 				className={styles.toggle}
+				data-bottom-terminals-toggle=""
 				onClick={onToggle}
 				title={keys === null ? label : `${label} (${keys})`}
 				type="button"
@@ -93,11 +117,13 @@ function Toggle({ open, onToggle }: { readonly open: boolean; readonly onToggle:
 
 function Panel({
 	open,
+	wanted,
 	session,
 	conversation,
 	view,
 }: {
 	readonly open: boolean;
+	readonly wanted: RefObject<FocusWant>;
 	readonly session: SessionId;
 	readonly conversation: ConversationKey;
 	readonly view: SideView;
@@ -109,6 +135,9 @@ function Panel({
 	const [dragged, setDragged] = useState<number>();
 	const [room, setRoom] = useState<number>();
 	const [aside, setAside] = useState<HTMLElement | null>(null);
+	const frame = useRef<HTMLDivElement>(null);
+	const shownPiece = piece.join("/");
+	const wasPiece = useRef(shownPiece);
 	// The panel lives inside the session's frame, whose height tells how much it may take without crowding the chat.
 	useLayoutEffect(() => {
 		const frame = aside?.parentElement ?? null;
@@ -119,6 +148,25 @@ function Panel({
 		observer.observe(frame);
 		return () => observer.disconnect();
 	}, [aside]);
+
+	// The focus follows the panel (see `panel-focus.ts`): opening it by the person's press, or showing another terminal
+	// in it (a new one, a switch), puts the focus in the terminal; closing it by their press gives the focus back to
+	// the message box. Nothing happens on a first draw or when a stored state arrives late, so a reload with the panel
+	// open leaves the focus where it was.
+	useEffect(() => {
+		const want = wanted.current;
+		wanted.current = undefined;
+		const moved = shownPiece !== wasPiece.current;
+		wasPiece.current = shownPiece;
+		const target = frame.current;
+		if (target === null) return;
+		if (!open) {
+			if (want === "message" && givesFocusBack(document.activeElement, target)) focusMessageBox(target);
+			return;
+		}
+		// A terminal opened from a slow machine arrives later: it takes the focus only if the person has not moved away.
+		if (want === "panel" || (moved && mayTakeTerminalFocus(target))) target.focus({ preventScroll: true });
+	}, [open, shownPiece, wanted]);
 
 	const startResize = (event: ReactPointerEvent<HTMLElement>) => {
 		if (event.button !== 0) return;
@@ -159,7 +207,7 @@ function Panel({
 				className={styles.resize}
 				onPointerDown={startResize}
 			/>
-			<div className={styles.frame}>
+			<div className={styles.frame} ref={frame} tabIndex={-1}>
 				<view.component conversation={conversation} onPiece={onPiece} piece={piece} session={session} />
 			</div>
 		</aside>
