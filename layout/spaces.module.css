@@ -1,7 +1,6 @@
-/* Variant B ("spaces layout"): calm dark graphite desktop shell themed after Herdr's "pilot" layout.
- * Neutral graphite surfaces (#131619 chrome, #17191c canvas, #1d1f22 surface, #24272e/#2a2d34 raised/selected,
- * #25282c/#30343c/#4a4d53 borders, #e6e8ec/#9ca3af/#6b7280 text) paired with pilot's semantic status palette
- * (working/accent #3b82f6, blocked/warning #eab308, done/positive #22c55e, error/failed #ef4444). */
+/* Variant B ("spaces layout"): the colours and frames of Herdr's Pilot, sampled from its window. One dark chrome
+ * (#101114) runs under the title bar, the sidebar and the footer with no lines between them; the only frame is the
+ * centre's (#17191d), a hairline with round corners. */
 
 html[data-roam-layout="spaces"],
 html[data-roam-layout="spaces"] body,
@@ -9,19 +8,20 @@ html[data-roam-layout="spaces"] #root {
 	color-scheme: dark;
 	font-family: "Geist", "SF Pro Display", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 
-	/* Herdr graphite + pilot layout tokens */
-	--pilot-chrome: #131619;
-	--pilot-canvas: #17191c;
-	--pilot-surface: #1d1f22;
-	--pilot-hover: #24272e;
-	--pilot-selected: #2a2d34;
-	--pilot-raised: #34373c;
-	--pilot-border-subtle: #25282c;
-	--pilot-border: #30343c;
-	--pilot-border-strong: #4a4d53;
-	--pilot-fg: #e6e8ec;
-	--pilot-muted: #9ca3af;
-	--pilot-dim: #6b7280;
+	/* Pilot's colours */
+	--pilot-chrome: #101114;
+	--pilot-canvas: #17191d;
+	--pilot-surface: #131518;
+	--pilot-hover: #1e2024;
+	--pilot-selected: #2a2c30;
+	--pilot-raised: #2b2d30;
+	--pilot-border-subtle: #232528;
+	--pilot-border: #292b2e;
+	--pilot-border-strong: #3f4144;
+	--pilot-fg: #eeeef0;
+	--pilot-muted: #a1a3a4;
+	--pilot-dim: #6e6f71;
+	--pilot-meter: #9bb7de;
 	--pilot-accent: #3b82f6;
 	--pilot-accent-hover: #60a5fa;
 	--pilot-accent-active: #2563eb;
@@ -30,7 +30,7 @@ html[data-roam-layout="spaces"] #root {
 	--pilot-blocked: #eab308;
 	--pilot-done: #22c55e;
 	--pilot-error: #ef4444;
-	--pilot-idle: #6b7280;
+	--pilot-idle: #6e6f71;
 
 	background: var(--pilot-canvas);
 
@@ -116,13 +116,12 @@ html[data-roam-layout="spaces"] header[data-roam-spaces-bar] {
 	);
 	background: var(--pilot-chrome);
 	border-block-end: 0;
-	box-shadow: inset 0 -1px 0 var(--pilot-border-subtle);
 }
 
 html[data-roam-layout="spaces"] [data-coding-sidebar] {
 	inline-size: 248px;
 	background: var(--pilot-chrome);
-	border-inline-end: 1px solid var(--pilot-border-subtle);
+	border: 0;
 	padding-block: 0;
 }
 
@@ -138,6 +137,30 @@ html[data-roam-layout="spaces"] [data-coding-sidebar][data-collapsed] {
 /* The sidebar's width is fixed: no resize handle. */
 html[data-roam-layout="spaces"] [data-coding-splitter] {
 	display: none;
+}
+
+/* The centre is the one frame: around a session's panes (`.group`), or around whatever else the app shows there. */
+html[data-roam-layout="spaces"] [data-coding-app] > main {
+	background: var(--pilot-chrome);
+}
+
+html[data-roam-layout="spaces"] [data-coding-start] {
+	box-sizing: border-box;
+	margin: 0 8px 8px;
+	border: 1px solid var(--pilot-border);
+	border-radius: 10px;
+	background: var(--pilot-canvas);
+}
+
+html[data-roam-layout="spaces"] [data-coding-app]:has([data-coding-sidebar]:not([data-collapsed])) [data-coding-start] {
+	margin-inline-start: 0;
+}
+
+/* Pilot's message box: an outline on the centre's own colour. */
+html[data-roam-layout="spaces"] [data-composer] [data-composer-field] {
+	border-color: var(--pilot-border);
+	border-radius: 14px;
+	background: transparent;
 }
 
 /* Top bar */
@@ -224,7 +247,7 @@ html[data-roam-layout="spaces"] [data-coding-splitter] {
 	overflow: hidden;
 	border-radius: 8px;
 	border: 1px solid var(--pilot-border-subtle);
-	background: var(--pilot-canvas);
+	background: var(--pilot-surface);
 	color: var(--pilot-muted);
 	text-decoration: none;
 	font-size: 12px;
@@ -312,14 +335,14 @@ html[data-roam-layout="spaces"] [data-coding-splitter] {
 	gap: 2px;
 	padding: 2px;
 	margin-block-end: 4px;
-	border: 1px solid var(--pilot-border);
+	border: 1px solid var(--pilot-border-subtle);
 	border-radius: 8px;
-	background: var(--pilot-surface);
+	background: var(--pilot-raised);
 }
 
 .sessionTab {
 	--tone: var(--pilot-fg);
-	--tint: var(--pilot-selected);
+	--tint: var(--pilot-border-strong);
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -577,10 +600,14 @@ html[data-roam-layout="spaces"] [data-coding-splitter] {
 	min-block-size: 0;
 	block-size: 100%;
 	inline-size: 100%;
-	padding: 8px;
+	padding: 0 8px 8px;
 	background: var(--pilot-chrome);
 	gap: 8px;
 	box-sizing: border-box;
+}
+
+[data-coding-app]:has([data-coding-sidebar]:not([data-collapsed])) .root {
+	padding-inline-start: 0;
 }
 
 .splitRow {
@@ -646,7 +673,8 @@ html[data-roam-layout="spaces"] [data-coding-splitter] {
 	overflow: hidden;
 }
 
-.groupFocused {
+/* Which pane has the focus matters only beside another. */
+:is(.splitRow, .splitCol) .groupFocused {
 	border-color: var(--pilot-border-strong);
 }
 
@@ -656,8 +684,6 @@ html[data-roam-layout="spaces"] [data-coding-splitter] {
 	gap: 6px;
 	block-size: 36px;
 	padding-inline: 8px;
-	background: var(--pilot-surface);
-	border-block-end: 1px solid var(--pilot-border-subtle);
 	flex: none;
 	min-inline-size: 0;
 	overflow: hidden;
@@ -792,8 +818,6 @@ html[data-roam-layout="spaces"] [data-coding-splitter] {
 .paneHeader {
 	flex: none;
 	padding: 6px 12px;
-	border-block-end: 1px solid var(--pilot-border-subtle);
-	background: var(--pilot-surface);
 }
 
 .paneBody {
