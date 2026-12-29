@@ -110,7 +110,7 @@ html[data-roam-layout="spaces"] header[data-roam-spaces-bar] {
 	margin-block-start: var(--titlebar-area-y, 0px);
 	padding-left: max(12px, var(--titlebar-area-x, 0px), var(--safe-area-inset-left, 0px));
 	padding-right: max(
-		14px,
+		var(--window-edge, 8px),
 		calc(100% - var(--titlebar-area-x, 0px) - var(--titlebar-area-width, 100%)),
 		var(--safe-area-inset-right, 0px)
 	);
@@ -119,7 +119,7 @@ html[data-roam-layout="spaces"] header[data-roam-spaces-bar] {
 }
 
 html[data-roam-layout="spaces"] [data-coding-sidebar] {
-	inline-size: 248px;
+	inline-size: calc(240px + var(--window-edge, 8px));
 	background: var(--pilot-chrome);
 	border: 0;
 	padding-block: 0;
@@ -146,7 +146,7 @@ html[data-roam-layout="spaces"] [data-coding-app] > main {
 
 html[data-roam-layout="spaces"] [data-coding-start] {
 	box-sizing: border-box;
-	margin: 0 8px 8px;
+	margin: 0 var(--window-edge, 8px) 8px;
 	border: 1px solid var(--pilot-border);
 	border-radius: 10px;
 	background: var(--pilot-canvas);
@@ -180,7 +180,7 @@ html[data-roam-layout="spaces"] [data-composer] [data-composer-field] {
 	flex-direction: column;
 	flex: 1 1 auto;
 	gap: 10px;
-	padding: 10px 8px 10px max(8px, var(--safe-area-inset-left, 0px));
+	padding: 0 8px 10px max(var(--window-edge, 8px), var(--safe-area-inset-left, 0px));
 	min-block-size: 100%;
 	box-sizing: border-box;
 }
@@ -602,7 +602,7 @@ html[data-roam-layout="spaces"] [data-composer] [data-composer-field] {
 	min-block-size: 0;
 	block-size: 100%;
 	inline-size: 100%;
-	padding: 0 8px 8px;
+	padding: 0 var(--window-edge, 8px) 8px;
 	background: var(--pilot-chrome);
 	gap: 8px;
 	box-sizing: border-box;

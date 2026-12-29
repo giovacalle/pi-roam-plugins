@@ -23,9 +23,8 @@ Pi Roam upgrade, compare the two. Dropping its line in `web.tsx` brings the buil
 
 ## Title bar at the end
 
-The bar shows the panel buttons of the other plugins at its end, by their ids, in this order:
-`pi-roam-right-sidebar.toggle`, then `pi-roam-bottom-terminals.toggle` (`BAR_END_ITEMS` in `spaces.tsx`). A plugin that is off
-simply has none.
+The bar shows the panel buttons of the other plugins at its end, by their ids (`BAR_END_ITEMS` in `spaces.tsx`):
+`pi-roam-bottom-terminals.toggle`. A plugin that is off simply has none.
 
 ## Keys
 
