@@ -19,7 +19,7 @@ import type { HeroProps } from "@earendil-works/pi-roam/v1/web/home";
 import type { PaneLayoutProps } from "@earendil-works/pi-roam/v1/web/layout";
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { MachineChip, useActiveLocation } from "./chrome-context.tsx";
+import { useActiveLocation } from "./chrome-context.tsx";
 import { CustomPaneGrid } from "./pane-grid.tsx";
 import { SessionTabs } from "./session-tabs.tsx";
 import styles from "./spaces.module.css";
@@ -65,7 +65,7 @@ export function SpacesNoShowAround() {
 	return null;
 }
 
-/** Minimal dark title strip in the native title bar: the sidebar and new session buttons, and the remote machine chip when active. */
+/** Minimal dark title strip in the native title bar: the sidebar and new session buttons. */
 export function SpacesTitleBar({ form }: TitleBarViewProps) {
 	const active = useActiveLocation();
 
@@ -74,15 +74,6 @@ export function SpacesTitleBar({ form }: TitleBarViewProps) {
 			<div className={styles.bar}>
 				<span className={styles.toggleSlot} ref={toggleSlot.set} />
 				<NewSessionButton place={active.place} />
-				<div className={styles.end}>
-					<MachineChip
-						className={styles.machineChip}
-						dotClassName={styles.machineDot}
-						folderClassName={styles.machineFolder}
-						session={active.session}
-						workspace={active.workspace}
-					/>
-				</div>
 			</div>
 		</Layout.Header>
 	);

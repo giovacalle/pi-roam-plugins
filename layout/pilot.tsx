@@ -1,5 +1,5 @@
 // Variant A ("pilot chrome"): replaces `TitleBarView` and `PaneLayout` with a compact top chrome bar (Pi mark,
-// current place/session breadcrumb, live machine chip, user menu) and a tighter pane grid with a 30px tab strip,
+// current place/session breadcrumb, user menu) and a tighter pane grid with a 30px tab strip,
 // while preserving Pi Roam's built-in Elanor look for the rest of the page.
 
 import { Layout } from "@earendil-works/elanor-react";
@@ -8,7 +8,7 @@ import { homePath, PiMark, useLinkHref } from "@earendil-works/pi-roam/v1/web";
 import type { TitleBarViewProps } from "@earendil-works/pi-roam/v1/web/chrome";
 import type { PaneLayoutProps } from "@earendil-works/pi-roam/v1/web/layout";
 import { Fragment, useLayoutEffect } from "react";
-import { MachineChip, useActiveLocation } from "./chrome-context.tsx";
+import { useActiveLocation } from "./chrome-context.tsx";
 import { CustomPaneGrid } from "./pane-grid.tsx";
 import styles from "./pilot.module.css";
 
@@ -25,7 +25,7 @@ export function PilotThemeHold() {
 	return null;
 }
 
-/** Compact top chrome bar: Pi Roam mark -> Home, place/session breadcrumb, machine chip, plugins, connection, account. */
+/** Compact top chrome bar: Pi Roam mark -> Home, place/session breadcrumb, plugins, connection, account. */
 export function PilotTitleBar({ form, items, plugins, connection, account }: TitleBarViewProps) {
 	const href = useLinkHref();
 	const active = useActiveLocation();
@@ -55,12 +55,6 @@ export function PilotTitleBar({ form, items, plugins, connection, account }: Tit
 					</span>
 				</div>
 				<div className={styles.end}>
-					<MachineChip
-						className={styles.machineChip}
-						folderClassName={styles.machineFolder}
-						session={active.session}
-						workspace={active.workspace}
-					/>
 					{plugins}
 					{connection}
 					{account}

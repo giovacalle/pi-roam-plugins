@@ -113,31 +113,8 @@ html[data-roam-layout="pilot"] header[data-roam-pilot-bar] {
 	margin-inline-start: auto;
 }
 
-.end > :not(.machineChip) {
+.end > * {
 	flex: none;
-}
-
-.machineChip {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-	padding: 2px 8px;
-	border-radius: 999px;
-	border: 1px solid rgba(245, 158, 11, 0.45);
-	background: rgba(245, 158, 11, 0.12);
-	color: var(--semantic-color-text-primary);
-	font-size: 11.5px;
-	line-height: 1.4;
-	flex: 0 1 auto;
-	min-inline-size: 0;
-	max-inline-size: 240px;
-	overflow: hidden;
-	white-space: nowrap;
-}
-
-.machineChip > span {
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
 @media (max-width: 900px) {
@@ -151,24 +128,6 @@ html[data-roam-layout="pilot"] header[data-roam-pilot-bar] {
 	.sep {
 		display: none;
 	}
-
-	.machineChip {
-		max-inline-size: 160px;
-	}
-}
-
-.machineChip svg {
-	inline-size: 13px;
-	block-size: 13px;
-	flex: none;
-}
-
-.machineFolder {
-	color: var(--semantic-color-text-primary);
-	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-	font-size: 11px;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
 /* Tighter pilot pane grid */

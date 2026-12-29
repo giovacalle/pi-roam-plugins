@@ -151,59 +151,6 @@ html[data-roam-layout="spaces"] [data-coding-splitter] {
 	overflow: hidden;
 }
 
-.end {
-	--app-region: no-drag;
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	flex: 0 1 auto;
-	min-inline-size: 0;
-	margin-inline-start: auto;
-}
-
-.machineChip {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	padding: 2px 9px;
-	border-radius: 999px;
-	background: rgba(234, 179, 8, 0.1);
-	border: 1px solid rgba(234, 179, 8, 0.45);
-	color: var(--pilot-fg);
-	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-	font-size: 11px;
-	flex: 0 1 auto;
-	min-inline-size: 0;
-	max-inline-size: 240px;
-	overflow: hidden;
-	white-space: nowrap;
-}
-
-.machineChip > span {
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-@media (max-width: 760px) {
-	.machineChip {
-		max-inline-size: 160px;
-	}
-}
-
-.machineDot {
-	inline-size: 6px;
-	block-size: 6px;
-	border-radius: 999px;
-	background: var(--pilot-blocked);
-	flex: none;
-}
-
-.machineFolder {
-	color: var(--pilot-muted);
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
 /* Narrow Spaces Left Rail */
 .rail {
 	display: flex;

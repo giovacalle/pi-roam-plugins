@@ -1,23 +1,12 @@
 // Shared live context helpers for the plugin's custom title bars: reads the current route, located place or
-// session name, and live machine/folder chip from Pi Roam's public web contracts.
+// session name from Pi Roam's public web contracts.
 
-import { PI_WORKSPACE, Pi, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { PI_WORKSPACE, Pi, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
-import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { HomeApp } from "@earendil-works/pi-roam/v1/home";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import {
-	ComputerIcon,
-	homePath,
-	redirect,
-	useLocate,
-	useNames,
-	useThings,
-	useWorkspace,
-} from "@earendil-works/pi-roam/v1/web";
-import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
+import { homePath, redirect, useLocate, useNames, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
-import { useConversationLocation, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useLayoutEffect } from "react";
 
 const INFO = ["info"] as const;
@@ -38,8 +27,6 @@ export type ActiveLocationInfo = {
 	readonly parentLabel: string | undefined;
 	readonly currentLabel: string;
 	readonly isSession: boolean;
-	readonly session: SessionId | undefined;
-	readonly workspace: WorkspaceId | undefined;
 	/** Where a new session starts from here: the project shown, or the one of the session shown. */
 	readonly place: WorkspaceId | undefined;
 };
@@ -62,8 +49,6 @@ export function useActiveLocation(): ActiveLocationInfo {
 				parentLabel: "Global",
 				currentLabel: isNew ? "New session" : "Start",
 				isSession: false,
-				session: undefined,
-				workspace: piId,
 				place: piId,
 			};
 		}
@@ -73,8 +58,6 @@ export function useActiveLocation(): ActiveLocationInfo {
 				parentLabel: undefined,
 				currentLabel: "Overview",
 				isSession: false,
-				session: undefined,
-				workspace: piId,
 				place: piId,
 			};
 		}
@@ -83,8 +66,6 @@ export function useActiveLocation(): ActiveLocationInfo {
 			parentLabel: undefined,
 			currentLabel: "Home",
 			isSession: false,
-			session: undefined,
-			workspace: piId,
 			place: piId,
 		};
 	}
@@ -95,8 +76,6 @@ export function useActiveLocation(): ActiveLocationInfo {
 			parentLabel: undefined,
 			currentLabel: "Page",
 			isSession: false,
-			session: undefined,
-			workspace: piId,
 			place: piId,
 		};
 	}
@@ -116,8 +95,6 @@ export function useActiveLocation(): ActiveLocationInfo {
 			parentLabel: undefined,
 			currentLabel: "Loading…",
 			isSession: false,
-			session: undefined,
-			workspace: target.workspace,
 			place: piId,
 		};
 	}
@@ -147,141 +124,6 @@ export function useActiveLocation(): ActiveLocationInfo {
 		parentLabel,
 		currentLabel,
 		isSession,
-		session: isSession ? sessionOf(target.workspace) : undefined,
-		workspace: target.workspace,
 		place: path.findLast((row) => row.kind !== SessionWorkspace.name)?.workspace,
 	};
-}
-
-/** Remote-only machine warning chip: renders nothing on "This device", and shows a warning with tooltip elsewhere. */
-export function MachineChip({
-	session,
-	workspace,
-	className,
-	dotClassName,
-	folderClassName,
-}: {
-	readonly session: SessionId | undefined;
-	readonly workspace: WorkspaceId | undefined;
-	readonly className: string;
-	readonly dotClassName?: string;
-	readonly folderClassName?: string;
-}) {
-	if (session !== undefined) {
-		return (
-			<SessionMachineChip
-				className={className}
-				dotClassName={dotClassName}
-				folderClassName={folderClassName}
-				session={session}
-			/>
-		);
-	}
-	if (workspace !== undefined) {
-		return (
-			<WorkspaceMachineChip
-				className={className}
-				dotClassName={dotClassName}
-				folderClassName={folderClassName}
-				workspace={workspace}
-			/>
-		);
-	}
-	return null;
-}
-
-function SessionMachineChip({
-	session,
-	className,
-	dotClassName,
-	folderClassName,
-}: {
-	readonly session: SessionId;
-	readonly className: string;
-	readonly dotClassName?: string;
-	readonly folderClassName?: string;
-}) {
-	const where = useConversationLocation(session, undefined);
-	const machines = useMachines(session);
-	const devices = useThings(session, { kind: ThisDevice });
-	if (where.kind !== "ready" || machines.kind !== "ready" || devices.kind !== "ready") return null;
-	const chosen = where.chosen;
-	if (chosen === null) return null;
-	const isLocal = devices.rows.some((row) => row.thing === chosen.machine);
-	const machineName = machines.rows.find((row) => row.machine === chosen.machine)?.name;
-	if (isLocal || machineName === "This device") return null;
-	return (
-		<RemoteMachineBadge
-			className={className}
-			dotClassName={dotClassName}
-			folder={chosen.folder}
-			folderClassName={folderClassName}
-			machine={machineName ?? chosen.machine}
-		/>
-	);
-}
-
-function WorkspaceMachineChip({
-	workspace,
-	className,
-	dotClassName,
-	folderClassName,
-}: {
-	readonly workspace: WorkspaceId;
-	readonly className: string;
-	readonly dotClassName?: string;
-	readonly folderClassName?: string;
-}) {
-	const defaults = useNearestDefaults(workspace);
-	const machines = useMachines(workspace);
-	const devices = useThings(workspace, { kind: ThisDevice });
-	if (defaults.kind !== "ready" || machines.kind !== "ready" || devices.kind !== "ready") return null;
-	const location = defaults.defaults?.location ?? null;
-	if (location === null) return null;
-	const machineId = location.kind === "folder" ? location.location.machine : location.machine;
-	const folder = location.kind === "folder" ? location.location.folder : undefined;
-	const isLocal = devices.rows.some((row) => row.thing === machineId);
-	const machineName = machines.rows.find((row) => row.machine === machineId)?.name;
-	if (isLocal || machineName === "This device") return null;
-	return (
-		<RemoteMachineBadge
-			className={className}
-			dotClassName={dotClassName}
-			folder={folder}
-			folderClassName={folderClassName}
-			machine={machineName ?? machineId}
-		/>
-	);
-}
-
-function RemoteMachineBadge({
-	machine,
-	folder,
-	className,
-	dotClassName,
-	folderClassName,
-}: {
-	readonly machine: string;
-	readonly folder: string | undefined;
-	readonly className: string;
-	readonly dotClassName?: string;
-	readonly folderClassName?: string;
-}) {
-	const shortFolder = folder ? shortenFolder(folder) : undefined;
-	const tooltip = folder
-		? `Remote machine where tools run: ${machine} (${folder})`
-		: `Remote machine where tools run: ${machine}`;
-	return (
-		<span className={className} data-roam-machine-chip="" title={tooltip}>
-			{dotClassName ? <span aria-hidden="true" className={dotClassName} /> : <ComputerIcon />}
-			<span>{machine}</span>
-			{shortFolder ? <span className={folderClassName}>{shortFolder}</span> : null}
-		</span>
-	);
-}
-
-function shortenFolder(folder: string): string {
-	const parts = folder.split("/").filter(Boolean);
-	if (parts.length <= 2) return folder;
-	return `…/${parts.slice(-2).join("/")}`;
 }
