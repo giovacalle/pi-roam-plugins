@@ -157,17 +157,35 @@ async function placeOf(at: MachineHost, path: string, context: Context): Promise
 	return joined === undefined ? { kind: "missing" } : { kind: "missing", real: joined };
 }
 
-/** A file on disk now: its bytes (within `HASH_LIMIT`), too large to read, or none there. */
+/**
+ * Where a save writes: file `path`'s folder resolved through links, its last name joined as typed — the last component
+ * is never followed, so a file replaced by a link to another is not written through: the rename would replace the
+ * link itself, and the snapshot refuses a link outright (`snapshotOf`).
+ */
+async function placeForSave(at: MachineHost, path: string, context: Context): Promise<string | undefined> {
+	const parent = parentPath(path);
+	const name = lastName(path);
+	if (parent === undefined || name === undefined || name === "") return undefined;
+	const up = await at.env.canonicalPath(parent, context);
+	if (!up.ok) return undefined;
+	return appendedPath(up.value, name);
+}
+
+/** A file on disk now: its bytes (within `HASH_LIMIT`), too large to read, a link where a plain file was, or none. */
 type Snapshot =
 	| { readonly kind: "missing" }
 	| { readonly kind: "bytes"; readonly bytes: Uint8Array; readonly mtimeMs: number }
-	| { readonly kind: "huge"; readonly size: number; readonly mtimeMs: number };
+	| { readonly kind: "huge"; readonly size: number; readonly mtimeMs: number }
+	| { readonly kind: "link" };
 
 /** The file at canonical path `real` as it is now; a folder is the refusal `is-directory`. */
 async function snapshotOf(at: MachineHost, real: string, context: Context): Promise<Snapshot> {
-	const opened = await at.env.openBinaryReader(real, undefined, context);
+	// Never the last component: `real` is a canonical path already; if a link took its place, it is not the file the
+	// edits started from (nor a file to write over).
+	const opened = await at.env.openBinaryReader(real, { noFollow: true }, context);
 	if (!opened.ok) {
 		if (opened.error.code === "not_found") return { kind: "missing" };
+		if (opened.error.code === "invalid") return { kind: "link" };
 		throw fileFailure(opened.error);
 	}
 	try {
@@ -191,14 +209,14 @@ async function snapshotOf(at: MachineHost, real: string, context: Context): Prom
 /** Whether two snapshots are the same file: both missing, or the same bytes. A file too large to read is never the same. */
 function sameSnapshot(one: Snapshot, other: Snapshot): boolean {
 	if (one.kind === "missing" || other.kind === "missing") return one.kind === other.kind;
-	if (one.kind === "huge" || other.kind === "huge") return false;
+	if (one.kind === "huge" || other.kind === "huge" || one.kind === "link" || other.kind === "link") return false;
 	return hashBytes(one.bytes) === hashBytes(other.bytes);
 }
 
 /** `snapshot` as a save compares against it. */
 function currentOf(snapshot: Snapshot): Current {
 	if (snapshot.kind === "missing") return { kind: "missing" };
-	if (snapshot.kind === "huge") return { kind: "unreadable" };
+	if (snapshot.kind === "huge" || snapshot.kind === "link") return { kind: "unreadable" };
 	return { kind: "bytes", hash: hashBytes(snapshot.bytes) };
 }
 
@@ -214,6 +232,7 @@ async function readOf(at: MachineHost, path: string, context: Context): Promise<
 
 /** `snapshot` as the page reads it: the text with its encoding and line endings, or why it is no text. */
 function described(real: string, snapshot: Exclude<Snapshot, { readonly kind: "missing" }>): ReadAnswer {
+	if (snapshot.kind === "link") return { kind: "refused", reason: "unreadable" };
 	if (snapshot.kind === "huge") return { kind: "refused", reason: "too-large", size: snapshot.size };
 	const { bytes, mtimeMs } = snapshot;
 	if (bytes.length > EDIT_LIMIT) return { kind: "refused", reason: "too-large", size: bytes.length };
@@ -270,15 +289,12 @@ async function saveOf(
 	context: Context,
 ): Promise<SaveAnswer> {
 	const { path, text, base, encoding, eol } = request;
-	const placed = await placeOf(at, path, context);
-	if (placed.kind === "failed") throw fileFailure(placed.error);
-	const real = placed.real;
+	const real = await placeForSave(at, path, context);
 	if (real === undefined) return { kind: "refused", reason: "missing", message: messages.message("noFolder") };
 	// One queue per file on its machine, whatever workspace (session) asked: two sessions editing one file queue too.
 	const key = `${machine}\u001f${real}`;
 	return serialized(key, async () => {
-		let current: Snapshot = { kind: "missing" };
-		if (placed.kind === "there") current = await snapshotOf(at, real, context);
+		const current = await snapshotOf(at, real, context);
 		if (planSave(currentOf(current), base) !== "write") {
 			return {
 				kind: "conflict",
