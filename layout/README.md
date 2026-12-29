@@ -12,6 +12,15 @@ The one plugin that reshapes Pi Roam's desktop look after Herdr: title strip, se
 
 After any edit: `npm run format && npm run check && pi-roam plugin check . && pi-roam apply`.
 
+## Start screen
+
+`start-composer.tsx` is a trimmed copy of Pi Roam 1.12.0's own (`plugins/coding/start-composer.tsx`): its project,
+device and folder picker is one internal component, so splitting it means replacing the whole `StartComposer`. After a
+Pi Roam upgrade, compare the two. Dropping its line in `web.tsx` brings the built-in screen back.
+
+- Another device keeps the project but works in a scratch folder there, until a folder is picked.
+- Another project brings its own folder, and the device that folder is on.
+
 ## Keys
 
 | Keys | Does |
