@@ -87,32 +87,34 @@ export function StatusBar() {
 	const narrow = useNarrowViewport();
 	if (reader === undefined || narrow) return null;
 	return (
-		<footer className={styles.bar} data-roam-status-bar="">
-			<div className={styles.start}>
-				<PiSettings />
+		<>
+			<PiSettings />
+			<footer className={styles.bar} data-roam-status-bar="">
 				<Machines reader={reader} />
-			</div>
-			<Usage reader={reader} />
-		</footer>
+				<Usage reader={reader} />
+			</footer>
+		</>
 	);
 }
 
-/** Opens Pi's Settings, as the gear at the foot of Pi Roam's own sidebar does (`layout` draws no such foot). */
+/** Under the sidebar and as wide, after Pilot's Updates button. Opens Pi's Settings, as the gear at the foot of Pi
+ * Roam's own sidebar does (`layout` draws no such foot). */
 function PiSettings() {
 	const links = useLinks();
 	const pi = useWorkspace(PI_WORKSPACE, INFO);
 	const info = pi.kind === "ready" ? pi.held.data.info : undefined;
 	if (info?.present !== true) return null;
 	return (
-		<button
-			aria-label="Settings"
-			className={styles.trigger}
-			onClick={() => links.open({ kind: "workspace", workspace: info.workspace }, { kind: "settings" })}
-			title="Settings"
-			type="button"
-		>
-			<SettingsIcon />
-		</button>
+		<div className={styles.settings}>
+			<button
+				className={styles.trigger}
+				onClick={() => links.open({ kind: "workspace", workspace: info.workspace }, { kind: "settings" })}
+				type="button"
+			>
+				<SettingsIcon />
+				Settings
+			</button>
+		</div>
 	);
 }
 

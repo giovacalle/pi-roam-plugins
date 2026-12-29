@@ -1,9 +1,10 @@
 # Status bar
 
-A footer along the foot of the coding app, sidebar included, after the one of Herdr's Pilot.
+A footer under the coding app's centre, after the one of Herdr's Pilot, and a Settings button under its sidebar.
 
-- Left, under the sessions: Pi's Settings, which `layout`'s sidebar has no button for.
-- Then this machine's CPU. Click it for CPU, memory and load of every machine in `MACHINES` (`contract.ts`): the one
+- Under the sessions, as wide as the sidebar and hidden with it: Pi's Settings, which `layout`'s sidebar has no
+  button for.
+- Left: this machine's CPU. Click it for CPU, memory and load of every machine in `MACHINES` (`contract.ts`): the one
   Pi Roam runs on, then SSH aliases of its user's `~/.ssh/config`, reached without a password prompt.
 - Right: how much of each plan is used (five hours / week), or the credit left. Click it for every window and its reset.
   The numbers come from `~/.pi/agent/scripts/usage.py`, which asks the providers again at most every 5 minutes.
