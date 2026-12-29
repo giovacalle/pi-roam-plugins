@@ -1,0 +1,209 @@
+/* `--pilot-*` are the layout plugin's colours, when it is on; Pi Roam's own theme otherwise. */
+
+/* The footer stands under the coding app's centre: the centre makes room at its foot, and the footer, drawn outside
+ * the app, takes its place and width from it. */
+[data-coding-app]:where(:root:has([data-roam-status-bar]) *) > main {
+	anchor-name: --roam-status-bar-centre;
+	box-sizing: border-box;
+	padding-block-end: 32px;
+}
+
+.bar {
+	position: fixed;
+	position-anchor: --roam-status-bar-centre;
+	inset-block-end: anchor(end);
+	inset-inline: anchor(start) anchor(end);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	block-size: 32px;
+	padding-inline: 4px 8px;
+	box-sizing: border-box;
+	background: var(--pilot-chrome, var(--semantic-color-background-canvas));
+	color: var(--semantic-color-text-secondary);
+	font-size: 11.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+/* Another app is shown: no centre to stand under. */
+:root:not(:has([data-coding-app] > main)) .bar {
+	display: none;
+}
+
+.trigger {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	min-inline-size: 0;
+	block-size: 24px;
+	padding: 0 6px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.trigger:hover,
+.trigger[data-popup-open] {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.trigger svg {
+	inline-size: 13px;
+	block-size: 13px;
+	flex: none;
+}
+
+.trigger:has(> svg) {
+	gap: 5px;
+}
+
+.glance {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+}
+
+.glance > span {
+	color: var(--semantic-color-text-primary);
+}
+
+.glance[data-stale] > span,
+.missing {
+	color: var(--semantic-color-text-secondary);
+}
+
+.hidden {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
+.meters {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	inline-size: 16px;
+}
+
+.meter {
+	--level: var(--pilot-meter, var(--semantic-color-border-information));
+	display: block;
+	flex: 1;
+	block-size: 5px;
+	border-radius: 3px;
+	background: var(--semantic-color-background-fill-secondary-hover);
+	overflow: hidden;
+}
+
+.meters .meter {
+	flex: none;
+	block-size: 2.5px;
+}
+
+.meter[data-level="warn"] {
+	--level: var(--semantic-color-text-warning);
+}
+
+.meter[data-level="high"] {
+	--level: var(--semantic-color-text-negative);
+}
+
+.meter > span {
+	display: block;
+	block-size: 100%;
+	border-radius: inherit;
+	background: var(--level);
+	transition: inline-size 400ms ease;
+}
+
+.high {
+	padding: 0 4px;
+	border: 1px solid var(--semantic-color-text-negative);
+	border-radius: 4px;
+	font-size: 9.5px;
+	font-weight: 600;
+}
+
+.popup {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	inline-size: 300px;
+	max-block-size: var(--available-height);
+	padding: 6px;
+	overflow: auto;
+	box-sizing: border-box;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+}
+
+.card {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 8px 10px;
+}
+
+.heading {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.heading > strong {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--semantic-color-text-primary);
+}
+
+.group {
+	padding-block-start: 2px;
+	color: var(--semantic-color-text-secondary);
+}
+
+.row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-block-size: 16px;
+}
+
+.rowLabel {
+	inline-size: 30px;
+	flex: none;
+	color: var(--semantic-color-text-secondary);
+}
+
+.rowNote,
+.reset {
+	color: var(--semantic-color-text-secondary);
+}
+
+.row > .rowNote:first-of-type,
+.rowLabel + .rowNote {
+	flex: 1;
+}
+
+.rowValue {
+	min-inline-size: 34px;
+	text-align: end;
+	color: var(--semantic-color-text-primary);
+}
+
+.reset {
+	inline-size: 44px;
+	text-align: end;
+}
+
+.error {
+	color: var(--semantic-color-text-negative);
+}
