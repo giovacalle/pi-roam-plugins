@@ -18,27 +18,30 @@ reload when something else changes the file, and a conflict banner when both sid
   component is gone) — the flush is best effort.
 - Reads and writes go through Pi Roam's machine host (`reachMachine` → the machine's `ExecutionEnv`), the same road
   Pi Roam's Files take. After a save, the path the editor holds is the canonical one the read answered: a save never
-  re-resolves a link that was retargeted meanwhile.
+  re-resolves a link that was retargeted meanwhile. A draft carries that canonical path too: restored after a link was
+  retargeted, it shows as a conflict instead of writing through the new target.
 
 ## What it keeps, and what it refuses
 
-- **Permissions**: a save on a POSIX machine creates a private temp file (0600) beside the target, copies the target's
-  mode onto it (`stat` + `chmod`; the save is refused if the mode can't be kept), flushes it and renames it onto the
-  target. The mode and the executable bit are kept; ownership is whoever saves (a file owned by another user that you
-  may replace through its folder ends up yours). A link to the file is followed once when opened (the canonical path
-  is what is saved); the temp file is removed on every failure path and its removal reported if it fails.
+- **Permissions**: a save that replaces an existing file on a POSIX machine creates a private temp file (0600) beside
+  the target, copies the target's mode onto it (`stat` + `chmod`; the save is refused if the mode can't be kept),
+  flushes it and renames it onto the target. The mode and the executable bit are kept; ownership is whoever saves (a
+  file owned by another user that you may replace through its folder ends up yours). A file made anew (the target was
+  deleted) gets the machine's ordinary mode for a new file (`0666` under its umask). The temp file is removed on every
+  failure path — a cancelled save included — and its removal reported if it fails.
 - **Line endings**: the file's line ending (`lf`, `crlf`, `cr`) is kept on every save; a file whose lines end
   differently in different places is refused (mixed line endings) rather than rewritten.
 - **Encoding**: UTF-8, UTF-8 with a byte order mark, UTF-16LE/BE with one — each kept on save.
 - **Binary and too large**: a file with a NUL byte, or not UTF-8, is refused as binary. A file over 512 kB is refused
-  as too large (Pi Roam's own text read stops at 1 MiB; the page link carries at most 1 MiB a frame). A file larger
-  than 8 MiB is never read at all (its bytes aren't hashed), so no save can overwrite it from here: its conflict offers
-  only leaving it alone.
+  as too large (Pi Roam's own text read stops at 1 MiB; the page link carries at most 1 MiB a frame). No snapshot reads
+  more than 8 MiB + 1 byte of a file: a larger file is never hashed, is refused as too large, and no save can overwrite
+  it from here (its conflict offers only leaving it alone).
 - **Save conflicts**: the file on disk must still be the one the tab opened, named by the SHA-256 of its bytes (not
   mtime). A save whose snapshot no longer matches writes nothing and answers the conflict with what is there now. This
-  plugin's saves of one file are queued one behind the other, and the snapshot is checked once more just before the
-  rename. Residual race: there is no atomic compare-and-swap on a filesystem — another process writing the same file in
-  the same instant could still be overwritten. The same window Pi Roam's Files has.
+  plugin's saves of one file on one machine are queued one behind the other (whatever session asked), and the snapshot
+  is checked once more just before the rename. Residual race: there is no atomic compare-and-swap on a filesystem —
+  another process writing the same file in the same instant could still be overwritten, and a plugin reload between
+  two saves starts a fresh queue. The same window Pi Roam's Files has.
 - **Who may edit**: a person with **Use** on the machine at the workspace — exactly what Pi Roam's own Files asks to
   upload or make a folder there (`placeAccess` from `pi.files`' server contract), no wider and no role of its own.
 
@@ -58,10 +61,12 @@ reload when something else changes the file, and a conflict banner when both sid
   window to another process writing the same file at the same instant.
 - A save keeps the file's mode only (see "Permissions"): ownership and extended attributes are not copied.
 - A draft in browser storage is one record per file and can be evicted as a whole; the editor shows the refusal when
-  it can, and a clean buffer drops its draft at once (undoing an edit removes it too).
+  it can. A tab drops the draft only when it is its own (it wrote one this visit) and the buffer is back to the disk's
+  text — undoing an edit removes it; two tabs of the same file share one record, the last that typed writes it.
 - A file over 512 kB refused as too large can't be overwritten from here (it has a snapshot only up to 8 MiB, and an
   overwrite needs the person to click it).
 - A draft restored onto a file that is now missing, binary or too large shows as a conflict over the file's refusal:
-  "Save mine over it" is offered when the file can be replaced (a deleted file), never for one that can't be compared.
+  "Save mine over it" is offered when the file can be replaced (a deleted file), never for one that can't be compared
+  (past 8 MiB). An empty draft over a deleted file stays dirty (no baseline) until saved or dropped.
 
 After any edit: `npm run format && npm run check && pi-roam plugin check . && pi-roam apply`.

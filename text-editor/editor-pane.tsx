@@ -24,7 +24,7 @@ import { type SidePartProps, useSessionSide } from "@earendil-works/pi-roam/v1/w
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CodeEditor } from "./code-editor.tsx";
 import { languageOf } from "./code-language.ts";
-import { type Encoding, type Eol, type FileText, type ReadAnswer, type RefusalReason, TextFile } from "./contract.ts";
+import { type FileText, type ReadAnswer, type RefusalReason, TextFile } from "./contract.ts";
 import { OpenFile, SaveFile, TextEditorPane } from "./contract.web.ts";
 import { type Draft, DraftSlot, draftPart } from "./draft.ts";
 import styles from "./editor.module.css";
@@ -167,6 +167,9 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 	const pendingDraft = useRef<Draft | null>(null);
 	const wroteDraft = useRef(false);
 
+	/** Whether the buffer holds something the file on disk doesn't (a draft with no baseline is always dirty). */
+	const isDirty = (open: Open): boolean => open.saved === null || open.value !== open.saved;
+
 	/** The file's words for a refusal (`size` for one too large). */
 	const refusalText = (reason: RefusalReason, size?: number): string => {
 		switch (reason) {
@@ -219,7 +222,7 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 				setState({ ...open, size: answer.size, mtimeMs: answer.mtimeMs });
 				return;
 			}
-			if (open.value === open.saved) {
+			if (!isDirty(open)) {
 				take(answer);
 				setNotice(t("reloaded"));
 			} else {
@@ -227,7 +230,7 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 			}
 			return;
 		}
-		if (open.value === open.saved) {
+		if (!isDirty(open)) {
 			clearDraft();
 			setState({ kind: "refused", reason: answer.reason, size: answer.size });
 			setConflict(undefined);
@@ -250,13 +253,14 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 		const answer = result.value;
 		const kept = draft.read();
 		if (answer.kind === "refused") {
-			// A draft kept from before is still the person's text: shown over this refusal, as a conflict to decide.
+			// A draft kept from before is still the person's text: shown over this refusal, as a conflict to decide. No
+			// baseline (`saved: null`): even an empty draft stays dirty until saved or dropped.
 			if (kept.at > 0) {
 				setState({
 					kind: "open",
 					value: normalizeEol(kept.text),
-					saved: "",
-					path: spot.path,
+					saved: null,
+					path: kept.path === "" ? spot.path : kept.path,
 					base: kept.base,
 					encoding: kept.encoding,
 					eol: kept.eol,
@@ -271,19 +275,19 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 			return;
 		}
 		if (kept.at > 0 && kept.text !== answer.text) {
-			// A draft kept from before: its base is what its edits started from, never this read's.
+			// A draft kept from before: its base and path are what its edits started from, never this read's.
 			setState({
 				kind: "open",
 				value: normalizeEol(kept.text),
 				saved: answer.text,
-				path: answer.path,
+				path: kept.path === "" ? answer.path : kept.path,
 				base: kept.base,
 				encoding: kept.encoding,
 				eol: kept.eol,
 				size: answer.size,
 				mtimeMs: answer.mtimeMs,
 			});
-			if (kept.base !== answer.base) {
+			if (kept.base !== answer.base || kept.path !== answer.path) {
 				setConflict(answer);
 				setNotice(undefined);
 			}
@@ -344,16 +348,20 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 	// The draft: written to its page slot after a pause in typing, and when the tab unmounts.
 	useEffect(() => {
 		if (state.kind !== "open" || !draftReady) return;
-		if (state.value === state.saved) {
-			// Clean: nothing unsaved, whatever was waiting to be written is dropped (an undone edit never comes back).
-			pendingDraft.current = null;
-			wroteDraft.current = false;
-			draft.remove();
-			setDraftKept(true);
+		if (state.saved !== null && state.value === state.saved) {
+			// Clean: this tab's own unsaved draft (pending or written) is dropped, so an undone edit never comes back. A
+			// draft this tab never wrote — another editor's on the same file — is left where it is.
+			if (pendingDraft.current !== null || wroteDraft.current) {
+				pendingDraft.current = null;
+				wroteDraft.current = false;
+				draft.remove();
+				setDraftKept(true);
+			}
 			return;
 		}
 		const next: Draft = {
 			text: state.value,
+			path: state.path,
 			base: state.base,
 			encoding: state.encoding,
 			eol: state.eol,
@@ -391,7 +399,7 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 		if (savingRef.current) return;
 		const open = stateRef.current;
 		if (open.kind !== "open" || plain === undefined) return;
-		if (baseOverride === undefined && open.value === open.saved && conflictRef.current === undefined) return;
+		if (baseOverride === undefined && !isDirty(open) && conflictRef.current === undefined) return;
 		const text = normalizeEol(open.value);
 		const base = baseOverride ?? open.base;
 		setSaving(true);
@@ -456,7 +464,7 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 	};
 
 	const open = state.kind === "open" ? state : undefined;
-	const dirty = open !== undefined && open.value !== open.saved;
+	const dirty = open !== undefined && isDirty(open);
 	const conflictCanOverwrite =
 		conflict !== undefined &&
 		(conflict.kind === "text" || conflict.reason === "missing" || conflict.base !== undefined);

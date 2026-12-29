@@ -8,7 +8,8 @@ import type { Encoding, Eol } from "./contract.ts";
 export type OpenBuffer = {
 	readonly kind: "open";
 	readonly value: string;
-	readonly saved: string;
+	/** The text on disk as this tab last read or wrote it; `null`: no baseline (a draft over a file that isn't text now). */
+	readonly saved: string | null;
 	readonly path: string;
 	readonly base: string;
 	readonly encoding: Encoding;
