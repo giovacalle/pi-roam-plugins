@@ -5,42 +5,48 @@ reload when something else changes the file, and a conflict banner when both sid
 
 - Its own entry in the session panes' "+" menu (`Text editor`): a tab that chooses a machine and a file (Pi Roam's own
   file picker), then the editor opens a tab per file, titled by the file's name.
-- `Cmd+S` saves, `Cmd+O` opens another file in a tab of its own, `Cmd+F` searches (CodeMirror's own find bar). The keys
-  are Pi Roam commands, so `keybindings.json` can change them.
-- Every 3 s (and when the window comes back) an open file's size and last change are asked: a change made otherwise
-  (the agent, git) reloads a clean buffer by itself; a dirty one keeps your text and shows the conflict banner:
-  **Reload theirs** (drop your edits, take the disk) or **Save mine over it** (write your text over what is there now).
+- `Cmd+S` saves and `Cmd+O` opens another file in a tab of its own: both are Pi Roam commands, so `keybindings.json` can
+  change them (and no browser save dialog opens). `Cmd+F` is CodeMirror's own find bar inside the editor, not a Pi Roam
+  command.
+- Every 3 s (and when the window regains focus) an open file's size and last change on disk are asked. A change made
+  otherwise (the agent, git) reloads a clean buffer by itself; a dirty one keeps your text and shows the conflict
+  banner: **Reload theirs** (drop your edits, take the disk) or **Save mine over it** (write your text over what is
+  there now).
 - Unsaved edits survive switching tabs and a plugin reload/apply: kept in a page slot, and in browser storage
   (`evict: "last"`). If the storage refuses them the editor says so under the toolbar ("Unsaved edits can't be kept on
-  this device…"): save before leaving.
+  this device…"): save before leaving. A refusal at the very moment a closed tab is unmounted can't be shown (the
+  component is gone) — the flush is best effort.
 - Reads and writes go through Pi Roam's machine host (`reachMachine` → the machine's `ExecutionEnv`), the same road
-  Pi Roam's Files take.
+  Pi Roam's Files take. After a save, the path the editor holds is the canonical one the read answered: a save never
+  re-resolves a link that was retargeted meanwhile.
 
 ## What it keeps, and what it refuses
 
-- **Permissions**: a save writes the text into a temp file beside the target, copies the target's mode onto it (POSIX:
-  `stat` + `chmod`; refused if the mode can't be kept), flushes it, then renames it onto the target. The file the rename
-  replaces keeps its mode and, where the user may keep it, its ownership; a link to the file is followed once when
-  opened (the canonical path is what is saved).
-- **Line endings**: the file's dominant ending (`lf`, `crlf`, `cr`) is kept on every save; a file whose lines end
+- **Permissions**: a save on a POSIX machine creates a private temp file (0600) beside the target, copies the target's
+  mode onto it (`stat` + `chmod`; the save is refused if the mode can't be kept), flushes it and renames it onto the
+  target. The mode and the executable bit are kept; ownership is whoever saves (a file owned by another user that you
+  may replace through its folder ends up yours). A link to the file is followed once when opened (the canonical path
+  is what is saved); the temp file is removed on every failure path and its removal reported if it fails.
+- **Line endings**: the file's line ending (`lf`, `crlf`, `cr`) is kept on every save; a file whose lines end
   differently in different places is refused (mixed line endings) rather than rewritten.
 - **Encoding**: UTF-8, UTF-8 with a byte order mark, UTF-16LE/BE with one — each kept on save.
-- **Binary and too large**: a file with a NUL byte, or not UTF-8, is refused as binary; a file over 512 kB is refused
-  as too large (Pi Roam's own text read stops at 1 MiB, and the page link carries at most 1 MiB a frame).
+- **Binary and too large**: a file with a NUL byte, or not UTF-8, is refused as binary. A file over 512 kB is refused
+  as too large (Pi Roam's own text read stops at 1 MiB; the page link carries at most 1 MiB a frame). A file larger
+  than 8 MiB is never read at all (its bytes aren't hashed), so no save can overwrite it from here: its conflict offers
+  only leaving it alone.
 - **Save conflicts**: the file on disk must still be the one the tab opened, named by the SHA-256 of its bytes (not
-  mtime). A save whose snapshot no longer matches writes nothing and answers the conflict with what is there now.
-  Residual race: the snapshot is compared once more just before the rename, but there is no atomic compare-and-swap on
-  a filesystem — someone writing the same file in the same instant could still be overwritten. The same window Pi
-  Roam's Files has.
+  mtime). A save whose snapshot no longer matches writes nothing and answers the conflict with what is there now. This
+  plugin's saves of one file are queued one behind the other, and the snapshot is checked once more just before the
+  rename. Residual race: there is no atomic compare-and-swap on a filesystem — another process writing the same file in
+  the same instant could still be overwritten. The same window Pi Roam's Files has.
 - **Who may edit**: a person with **Use** on the machine at the workspace — exactly what Pi Roam's own Files asks to
   upload or make a folder there (`placeAccess` from `pi.files`' server contract), no wider and no role of its own.
 
 ## Limits worth knowing
 
-- Reload is a poll (3 s), not a filesystem watch: a change shows within 3 s, sooner when the window regains focus.
-- One save at a time per tab; a save that changed line endings or encoding of a mixed file is never attempted.
-- The editor bundles CodeMirror 6 (`@codemirror/*`) in its own script, in a shadow root (the page's CSP refuses
-  inline styles); languages coloured: Markdown, JavaScript/TypeScript, JSON, CSS, HTML, Python; anything else plain.
+- Reload is a poll every 3 s, not a filesystem watch: a change shows within 3 s, sooner when the window regains focus.
+- The editor bundles CodeMirror 6 (`@codemirror/*`) in its own script, in a shadow root (the page's CSP refuses inline
+  styles); languages coloured: Markdown, JavaScript/TypeScript, JSON, CSS, HTML, Python; anything else plain.
 - It depends on the public contracts it imports: `FilePicker` (`/v1/web/files`), `useSessionSide`/`sidePart`
   (`/v1/web/transcript`), `useMachines`, `useConversationLocation`, `placeAccess` (`/v1/server/files`),
   `MachineConnections`/`reachMachine` (`/v1/server/environments`), page slots and commands. A Pi Roam update that
@@ -48,12 +54,14 @@ reload when something else changes the file, and a conflict banner when both sid
 
 ## Open points
 
-- No atomic CAS on the filesystem (see "Save conflicts"); the pre-rename re-check narrows the window.
-- A save keeps the file's mode only: ownership and extended attributes are not copied explicitly (the rename keeps
-  whatever the temp file the user made has).
-- A draft in browser storage can be evicted as a whole (the slot is one record per file); the editor never loses a
-  dirty buffer without saying so first.
-- A file over 512 kB refused as too large has no snapshot (`base`), so it can't be overwritten from here — open it in a
-  terminal or a smaller editor.
+- No atomic compare-and-swap on the filesystem (see "Save conflicts"); the queue and the pre-rename re-check narrow the
+  window to another process writing the same file at the same instant.
+- A save keeps the file's mode only (see "Permissions"): ownership and extended attributes are not copied.
+- A draft in browser storage is one record per file and can be evicted as a whole; the editor shows the refusal when
+  it can, and a clean buffer drops its draft at once (undoing an edit removes it too).
+- A file over 512 kB refused as too large can't be overwritten from here (it has a snapshot only up to 8 MiB, and an
+  overwrite needs the person to click it).
+- A draft restored onto a file that is now missing, binary or too large shows as a conflict over the file's refusal:
+  "Save mine over it" is offered when the file can be replaced (a deleted file), never for one that can't be compared.
 
 After any edit: `npm run format && npm run check && pi-roam plugin check . && pi-roam apply`.

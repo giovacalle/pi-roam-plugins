@@ -31,6 +31,7 @@ import styles from "./editor.module.css";
 import { normalizeEol } from "./file-text.ts";
 import { messages } from "./messages.ts";
 import type { EditorSpot } from "./route.ts";
+import { afterSaved, type OpenBuffer } from "./save-merge.ts";
 
 /** How often an open file's size and last change on disk are asked for: a change made otherwise shows within it. */
 const POLL_MS = 3000;
@@ -42,16 +43,7 @@ const DRAFT_MS = 700;
 const NO_READ = [] as const;
 
 /** An open file: its text now, the text it had when read or last saved, and the snapshot a save compares against. */
-type Open = {
-	readonly kind: "open";
-	readonly value: string;
-	readonly saved: string;
-	readonly base: string;
-	readonly encoding: Encoding;
-	readonly eol: Eol;
-	readonly size: number;
-	readonly mtimeMs: number;
-};
+type Open = OpenBuffer;
 
 /** A tab's state: loading, an open file, or why there is none. */
 type State =
@@ -207,6 +199,7 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 			kind: "open",
 			value: answer.text,
 			saved: answer.text,
+			path: answer.path,
 			base: answer.base,
 			encoding: answer.encoding,
 			eol: answer.eol,
@@ -255,17 +248,35 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 			return;
 		}
 		const answer = result.value;
+		const kept = draft.read();
 		if (answer.kind === "refused") {
+			// A draft kept from before is still the person's text: shown over this refusal, as a conflict to decide.
+			if (kept.at > 0) {
+				setState({
+					kind: "open",
+					value: normalizeEol(kept.text),
+					saved: "",
+					path: spot.path,
+					base: kept.base,
+					encoding: kept.encoding,
+					eol: kept.eol,
+					size: answer.size ?? 0,
+					mtimeMs: 0,
+				});
+				setConflict(answer);
+				wroteDraft.current = true;
+				return;
+			}
 			setState({ kind: "refused", reason: answer.reason, size: answer.size });
 			return;
 		}
-		const kept = draft.read();
 		if (kept.at > 0 && kept.text !== answer.text) {
 			// A draft kept from before: its base is what its edits started from, never this read's.
 			setState({
 				kind: "open",
 				value: normalizeEol(kept.text),
 				saved: answer.text,
+				path: answer.path,
 				base: kept.base,
 				encoding: kept.encoding,
 				eol: kept.eol,
@@ -295,14 +306,15 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 	const check = useEffectEvent(async (reader: NonNullable<typeof plain>, force: boolean) => {
 		if (savingRef.current || (!force && document.hidden)) return;
 		const seen = epoch.current;
-		const stamped = await pollAction.overlap((ctx) => reader.stamp({ path: spot.path }, ctx));
+		const pathNow = stateRef.current.kind === "open" ? stateRef.current.path : spot.path;
+		const stamped = await pollAction.overlap((ctx) => reader.stamp({ path: pathNow }, ctx));
 		if (stamped.kind !== "done" || seen !== epoch.current) return;
 		const open = stateRef.current.kind === "open" ? stateRef.current : undefined;
 		if (open === undefined) return;
 		const stamp = stamped.value;
 		if (stamp.kind === "refused") return;
 		if (stamp.kind === "present" && stamp.size === open.size && stamp.mtimeMs === open.mtimeMs) return;
-		const read = await pollAction.overlap((ctx) => reader.read({ path: spot.path }, ctx));
+		const read = await pollAction.overlap((ctx) => reader.read({ path: open.path }, ctx));
 		if (read.kind !== "done" || seen !== epoch.current) return;
 		applyDiskRef.current(read.value);
 	});
@@ -333,12 +345,11 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 	useEffect(() => {
 		if (state.kind !== "open" || !draftReady) return;
 		if (state.value === state.saved) {
-			if (wroteDraft.current) {
-				pendingDraft.current = null;
-				wroteDraft.current = false;
-				draft.remove();
-				setDraftKept(true);
-			}
+			// Clean: nothing unsaved, whatever was waiting to be written is dropped (an undone edit never comes back).
+			pendingDraft.current = null;
+			wroteDraft.current = false;
+			draft.remove();
+			setDraftKept(true);
 			return;
 		}
 		const next: Draft = {
@@ -377,6 +388,7 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 
 	/** Saves the buffer as it is, against `base` (the buffer's own, or the conflict's current one to overwrite). */
 	const save = async (baseOverride?: string) => {
+		if (savingRef.current) return;
 		const open = stateRef.current;
 		if (open.kind !== "open" || plain === undefined) return;
 		if (baseOverride === undefined && open.value === open.saved && conflictRef.current === undefined) return;
@@ -385,8 +397,10 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 		setSaving(true);
 		savingRef.current = true;
 		setProblem(undefined);
+		// A poll answered from before this save is no longer about this buffer.
+		epoch.current++;
 		const result = await saveAction.run((ctx) =>
-			plain.save({ path: spot.path, text, base, encoding: open.encoding, eol: open.eol }, ctx),
+			plain.save({ path: open.path, text, base, encoding: open.encoding, eol: open.eol }, ctx),
 		);
 		setSaving(false);
 		savingRef.current = false;
@@ -400,21 +414,9 @@ function FileTab({ session, spot }: { readonly session: SessionId; readonly spot
 		switch (answer.kind) {
 			case "saved":
 			case "unchanged":
-				pendingDraft.current = null;
-				wroteDraft.current = false;
-				draft.remove();
-				setState({
-					kind: "open",
-					value: text,
-					saved: text,
-					base: answer.base,
-					encoding: open.encoding,
-					eol: open.eol,
-					size: answer.size,
-					mtimeMs: answer.mtimeMs,
-				});
+				// What the person typed while the save was out stays in the buffer: the baseline becomes what was written.
+				setState((now) => (now.kind === "open" ? afterSaved(now, text, answer) : now));
 				setConflict(undefined);
-				setDraftKept(true);
 				setNotice(t("saved"));
 				break;
 			case "conflict":

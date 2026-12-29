@@ -2,8 +2,10 @@
 // the workspace (the right Pi Roam's own Files asks to write there: `placeAccess`; nothing wider) and only while. A
 // call reaches the machine anew (`reachMachine`), places its path (`canonicalPath`: links resolved), and reads, saves
 // or stamps the file through the machine's own `ExecutionEnv`. A save is atomic: the new bytes go into a temp file
-// beside the target, carrying the target's mode, flushed, and renamed onto it only while the file on disk still hashes
-// to the `base` the edits started from. Anything else is a conflict the page shows.
+// beside the target, created private, carrying the target's mode, flushed, and renamed onto it only while the file on
+// disk still hashes to the `base` the edits started from. Saves of one file are queued one behind the other here, so
+// two of this plugin's own never both pass the check; another process writing the same file in the same instant is the
+// residual race a filesystem's compare-and-swap would close. Anything else is a conflict the page shows.
 
 import { randomUUID } from "node:crypto";
 import {
@@ -48,7 +50,13 @@ import {
 import { decodeText, encodeText } from "./file-text.ts";
 import { hashBytes } from "./hash.ts";
 import { messages } from "./messages.ts";
-import { planSave } from "./save-plan.ts";
+import { type Current, planSave } from "./save-plan.ts";
+
+/**
+ * The largest file whose bytes a save or a conflict compares (reads them to name them by their SHA-256). A larger one
+ * is never read whole here: it is refused as too large, and no save overwrites it.
+ */
+const HASH_LIMIT = 8 * 1024 * 1024;
 
 /** Why a file is no text this editor edits: a refusal of its own, no machine error behind it. */
 type Refusal = "missing" | "is-directory" | "unreadable" | "binary" | "mixed-eol";
@@ -68,7 +76,7 @@ export default defineFacet((host) => {
 				},
 				save: async (request, ctx) => {
 					const at = await reach(ctx);
-					return saveOf(at, request, ctx);
+					return saveOf(at, workspace, machine, request, ctx);
 				},
 				stamp: async ({ path }, ctx) => {
 					const at = await reach(ctx);
@@ -149,12 +157,13 @@ async function placeOf(at: MachineHost, path: string, context: Context): Promise
 	return joined === undefined ? { kind: "missing" } : { kind: "missing", real: joined };
 }
 
-/** A file's bytes on disk now, or none there. */
+/** A file on disk now: its bytes (within `HASH_LIMIT`), too large to read, or none there. */
 type Snapshot =
 	| { readonly kind: "missing" }
-	| { readonly kind: "bytes"; readonly bytes: Uint8Array; readonly mtimeMs: number };
+	| { readonly kind: "bytes"; readonly bytes: Uint8Array; readonly mtimeMs: number }
+	| { readonly kind: "huge"; readonly size: number; readonly mtimeMs: number };
 
-/** The file at canonical path `real` as it is now: its bytes, or none (`not_found`); a folder is the error `is-directory`. */
+/** The file at canonical path `real` as it is now; a folder is the refusal `is-directory`. */
 async function snapshotOf(at: MachineHost, real: string, context: Context): Promise<Snapshot> {
 	const info = await at.env.fileInfo(real, context);
 	if (!info.ok) {
@@ -163,6 +172,8 @@ async function snapshotOf(at: MachineHost, real: string, context: Context): Prom
 	}
 	if (info.value.kind === "directory") throw refusal("is-directory");
 	if (info.value.kind !== "file") throw refusal("unreadable");
+	// A file past the hash limit is never read whole: its size is enough to refuse it.
+	if (info.value.size > HASH_LIMIT) return { kind: "huge", size: info.value.size, mtimeMs: info.value.mtimeMs };
 	const bytes = await at.env.readBinaryFile(real, context);
 	if (!bytes.ok) {
 		if (bytes.error.code === "not_found") return { kind: "missing" };
@@ -171,10 +182,18 @@ async function snapshotOf(at: MachineHost, real: string, context: Context): Prom
 	return { kind: "bytes", bytes: bytes.value, mtimeMs: info.value.mtimeMs };
 }
 
-/** Whether two snapshots are the same file: both missing, or the same bytes. */
+/** Whether two snapshots are the same file: both missing, or the same bytes. A file too large to read is never the same. */
 function sameSnapshot(one: Snapshot, other: Snapshot): boolean {
 	if (one.kind === "missing" || other.kind === "missing") return one.kind === other.kind;
+	if (one.kind === "huge" || other.kind === "huge") return false;
 	return hashBytes(one.bytes) === hashBytes(other.bytes);
+}
+
+/** `snapshot` as a save compares against it. */
+function currentOf(snapshot: Snapshot): Current {
+	if (snapshot.kind === "missing") return { kind: "missing" };
+	if (snapshot.kind === "huge") return { kind: "unreadable" };
+	return { kind: "bytes", hash: hashBytes(snapshot.bytes) };
 }
 
 /** Reads file `path`: its text with its encoding and line endings, or why it is no text. */
@@ -189,6 +208,7 @@ async function readOf(at: MachineHost, path: string, context: Context): Promise<
 
 /** `snapshot` as the page reads it: the text with its encoding and line endings, or why it is no text. */
 function described(real: string, snapshot: Exclude<Snapshot, { readonly kind: "missing" }>): ReadAnswer {
+	if (snapshot.kind === "huge") return { kind: "refused", reason: "too-large", size: snapshot.size };
 	const { bytes, mtimeMs } = snapshot;
 	if (bytes.length > EDIT_LIMIT) return { kind: "refused", reason: "too-large", size: bytes.length };
 	const base = hashBytes(bytes);
@@ -215,42 +235,72 @@ type SaveRequest = {
 	readonly eol: Eol;
 };
 
+/** Saves of one file, queued one behind the other: a key's promise resolves when the save holding it ends. */
+const queues = new Map<string, Promise<void>>();
+
+/** Runs `work` after every earlier call with the same `key` ended. */
+async function serialized<T>(key: string, work: () => Promise<T>): Promise<T> {
+	const previous = queues.get(key) ?? Promise.resolve();
+	let done: () => void = () => {};
+	const gate = new Promise<void>((resolve) => {
+		done = resolve;
+	});
+	const queued = previous.then(() => gate);
+	queues.set(key, queued);
+	await previous;
+	try {
+		return await work();
+	} finally {
+		done();
+		if (queues.get(key) === queued) queues.delete(key);
+	}
+}
+
 /** Saves `text` as `path` when the file on disk is still the `base` the edits started from, else answers the conflict. */
-async function saveOf(at: MachineHost, request: SaveRequest, context: Context): Promise<SaveAnswer> {
+async function saveOf(
+	at: MachineHost,
+	workspace: WorkspaceId,
+	machine: MachineId,
+	request: SaveRequest,
+	context: Context,
+): Promise<SaveAnswer> {
 	const { path, text, base, encoding, eol } = request;
 	const placed = await placeOf(at, path, context);
 	if (placed.kind === "failed") throw fileFailure(placed.error);
 	const real = placed.real;
 	if (real === undefined) return { kind: "refused", reason: "missing", message: messages.message("noFolder") };
-	let current: Snapshot = { kind: "missing" };
-	if (placed.kind === "there") current = await snapshotOf(at, real, context);
-	const hash = current.kind === "bytes" ? hashBytes(current.bytes) : undefined;
-	if (planSave(hash, base) !== "write") {
-		return {
-			kind: "conflict",
-			current: current.kind === "missing" ? { kind: "refused", reason: "missing" } : described(real, current),
-		};
-	}
-	const bytes = encodeText(text, encoding, eol);
-	if (bytes.length > EDIT_LIMIT) return { kind: "refused", reason: "too-large", size: bytes.length };
-	const written = await writeAtomically(at, real, bytes, current, context);
-	if (!written.written) {
-		return {
-			kind: "conflict",
-			current:
-				written.current.kind === "missing"
-					? { kind: "refused", reason: "missing" }
-					: described(real, written.current),
-		};
-	}
-	return { kind: "saved", base: hashBytes(bytes), size: bytes.length, mtimeMs: written.mtimeMs };
+	const key = `${workspace}\u001f${machine}\u001f${real}`;
+	return serialized(key, async () => {
+		let current: Snapshot = { kind: "missing" };
+		if (placed.kind === "there") current = await snapshotOf(at, real, context);
+		if (planSave(currentOf(current), base) !== "write") {
+			return {
+				kind: "conflict",
+				current: current.kind === "missing" ? { kind: "refused", reason: "missing" } : described(real, current),
+			};
+		}
+		const bytes = encodeText(text, encoding, eol);
+		if (bytes.length > EDIT_LIMIT) return { kind: "refused", reason: "too-large", size: bytes.length };
+		const written = await writeAtomically(at, real, bytes, current, context);
+		if (!written.written) {
+			return {
+				kind: "conflict",
+				current:
+					written.current.kind === "missing"
+						? { kind: "refused", reason: "missing" }
+						: described(real, written.current),
+			};
+		}
+		return { kind: "saved", base: hashBytes(bytes), size: bytes.length, mtimeMs: written.mtimeMs };
+	});
 }
 
 /**
- * Writes `bytes` to `real` atomically: into a temp file beside it, its mode the target's (when there is one, on a
- * POSIX machine), flushed, then renamed onto it — only while the file there is still `expected`. The file's mode, its
- * ownership where the user may keep it and whatever is below any link to it stay those of the file renamed over: the
- * entry at `real` (already canonical) is replaced, not the file behind a link.
+ * Writes `bytes` to `real` atomically: into a temp file beside it, created private (0600) where the machine is POSIX
+ * and the file it replaces exists, carrying the target's mode (a refused save when its mode can't be kept), flushed,
+ * then renamed onto it — only while the file there is still `expected`. The entry at `real` (already canonical) is
+ * replaced, not the file behind a link. A temp file never outlives this call: removed before a conflict is answered and
+ * reported when its removal fails.
  */
 async function writeAtomically(
 	at: MachineHost,
@@ -269,10 +319,17 @@ async function writeAtomically(
 	if (temp === undefined)
 		throw invalid("args", `text-editor: ${real} names no file`, { message: messages.message("refusedUnreadable") });
 	try {
+		if (at.platform === "posix" && expected.kind === "bytes") {
+			// A private temp file (0600) the text is written into, then the target's mode onto it: an executable stays
+			// one, a private file stays private from the first byte. Refused when the mode can't be kept.
+			const made = await at.env.exec(["sh", "-c", PRIVATE_FILE, "sh", temp], undefined, context);
+			if (!made.ok || made.value.exitCode !== 0)
+				throw invalid("args", `text-editor: no temp file for ${real}`, {
+					message: messages.message("refusedUnreadable"),
+				});
+		}
 		must(await at.env.writeFile(temp, bytes, context));
 		if (at.platform === "posix" && expected.kind === "bytes") {
-			// The target's mode onto the temp file: an executable stays one, a private file stays private. Refused when its
-			// mode can't be read, never saved with other permissions.
 			const copied = await at.env.exec(["sh", "-c", MODE_OF, "sh", real, temp], undefined, context);
 			if (!copied.ok || copied.value.exitCode !== 0) {
 				throw invalid("args", `text-editor: ${real}'s mode could not be kept`, {
@@ -283,7 +340,7 @@ async function writeAtomically(
 		must(await at.env.flushFile(temp, context));
 		const now = await snapshotOf(at, real, context);
 		if (!sameSnapshot(now, expected)) {
-			await at.env.remove(temp, { force: true }, BACKGROUND_CONTEXT);
+			await dropTemp(at, temp, context);
 			return { written: false, current: now };
 		}
 		must(await at.env.renameFile(temp, real, context));
@@ -297,14 +354,24 @@ async function writeAtomically(
 		const info = await at.env.fileInfo(real, context);
 		return { written: true, mtimeMs: info.ok ? info.value.mtimeMs : Date.now() };
 	} catch (error) {
-		await at.env.remove(temp, { force: true }, BACKGROUND_CONTEXT);
+		await dropTemp(at, temp, context);
 		throw error;
 	}
 }
 
+/** POSIX shell: temp file `$1` made private (0600), empty, or exit non-zero. */
+const PRIVATE_FILE = 'umask 077 && : > "$1"';
+
 /** POSIX shell: file `$1`'s mode (octal) onto file `$2`; exits non-zero when the mode can't be read or set. */
 const MODE_OF =
 	'if stat --version >/dev/null 2>&1; then m=$(stat -c "%a" "$1") || exit 1; else m=$(stat -f "%Lp" "$1") || exit 1; fi; chmod "$m" "$2"';
+
+/** Removes a temp file; a failure is reported, never silent (the text is safe, the name is left behind). */
+async function dropTemp(at: MachineHost, temp: string, context: Context): Promise<void> {
+	const removed = await at.env.remove(temp, { force: true }, context);
+	if (!removed.ok)
+		reportError(`text-editor: the temp file ${temp} was not removed`, removed.error, BACKGROUND_CONTEXT);
+}
 
 /** File `path`'s size and last change on disk now: what the page polls to notice a change made otherwise. */
 async function stampOf(at: MachineHost, path: string, context: Context): Promise<StampAnswer> {
