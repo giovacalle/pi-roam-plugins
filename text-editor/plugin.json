@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pi-roam-text-editor",
+	"version": "0.1.0",
+	"title": "Text editor",
+	"description": "A text editor for files on the session's machine: tabs, save, reload and conflicts.",
+	"requires": ["pi.files"]
+}

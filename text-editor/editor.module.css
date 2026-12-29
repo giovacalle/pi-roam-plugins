@@ -1,0 +1,183 @@
+/* Drawn with Pi Roam's own theme values, so it follows any theme; `--pilot-*` are the layout plugin's, when it is on. */
+
+.file {
+	display: flex;
+	flex-direction: column;
+	block-size: 100%;
+	min-block-size: 0;
+	min-inline-size: 0;
+	background: var(--pilot-canvas, var(--semantic-color-background-canvas));
+	color: var(--pilot-fg, var(--semantic-color-text-primary));
+}
+
+.bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: none;
+	block-size: 34px;
+	padding-inline: 12px;
+	border-block-end: 1px solid var(--pilot-border-subtle, var(--semantic-color-border-secondary));
+	background: var(--pilot-surface, var(--semantic-color-background-surface));
+	font-size: 12px;
+}
+
+.name {
+	flex: none;
+	font-weight: 600;
+	color: var(--pilot-fg, var(--semantic-color-text-primary));
+	white-space: nowrap;
+}
+
+.path {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--pilot-dim, var(--semantic-color-text-tertiary));
+	font-family: var(--semantic-typography-code-primary-font-family, ui-monospace, Menlo, monospace);
+	font-size: 11px;
+}
+
+.spacer {
+	flex: 1;
+}
+
+.notice,
+.unsaved {
+	flex: none;
+	padding: 1px 6px;
+	border-radius: 4px;
+	font-size: 11px;
+	white-space: nowrap;
+}
+
+.notice {
+	background: var(--pilot-hover, var(--semantic-color-background-fill-secondary));
+	color: var(--pilot-muted, var(--semantic-color-text-secondary));
+}
+
+.unsaved {
+	background: color-mix(in srgb, var(--pilot-blocked, var(--semantic-color-background-fill-warning)) 22%, transparent);
+	color: var(--pilot-fg, var(--semantic-color-text-primary));
+}
+
+.button,
+.primary,
+.machine {
+	flex: none;
+	padding: 3px 10px;
+	border: 1px solid var(--pilot-border, var(--semantic-color-border-secondary));
+	border-radius: 6px;
+	background: transparent;
+	color: var(--pilot-fg, var(--semantic-color-text-primary));
+	font: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.button:hover:not(:disabled),
+.machine:hover,
+.machine[aria-pressed="true"] {
+	background: var(--pilot-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
+}
+
+.primary {
+	border-color: transparent;
+	background: var(--pilot-accent, var(--semantic-color-background-fill-primary));
+	color: #fff;
+}
+
+.primary:hover:not(:disabled) {
+	background: var(--pilot-accent-hover, var(--semantic-color-background-fill-primary-hover));
+}
+
+.button:disabled,
+.primary:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.editor {
+	flex: 1;
+	block-size: 100%;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+.conflict,
+.warn {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	flex: none;
+	padding: 8px 12px;
+	border-block-end: 1px solid var(--pilot-border-subtle, var(--semantic-color-border-secondary));
+	font-size: 12px;
+}
+
+.conflict {
+	background: color-mix(in srgb, var(--pilot-blocked, #eab308) 16%, transparent);
+}
+
+.warn {
+	background: color-mix(in srgb, var(--pilot-error, #ef4444) 14%, transparent);
+}
+
+.conflictTitle {
+	font-weight: 600;
+}
+
+.conflictText {
+	min-inline-size: 0;
+	color: var(--pilot-muted, var(--semantic-color-text-secondary));
+}
+
+.conflictActions {
+	display: flex;
+	gap: 6px;
+	margin-inline-start: auto;
+}
+
+.note,
+.error {
+	margin: 0;
+	padding: 10px 12px;
+	font-size: 12.5px;
+	color: var(--pilot-muted, var(--semantic-color-text-secondary));
+}
+
+.error {
+	color: var(--pilot-error, var(--semantic-color-text-negative));
+}
+
+.picker {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 10px;
+	block-size: 100%;
+	box-sizing: border-box;
+	padding: 16px;
+	background: var(--pilot-canvas, var(--semantic-color-background-canvas));
+	color: var(--pilot-fg, var(--semantic-color-text-primary));
+	font-size: 12.5px;
+}
+
+.pickerTitle {
+	margin: 0;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.pickerNote {
+	margin: 0;
+	color: var(--pilot-muted, var(--semantic-color-text-secondary));
+}
+
+.machines {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
