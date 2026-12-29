@@ -104,6 +104,7 @@
 }
 
 .selectorLabel {
+	line-height: 1.5;
 	min-inline-size: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
