@@ -30,6 +30,9 @@ const NewSession: Command = { id: "pi.coding.new-session", title: codingMessages
 const ShowSidebar: Command = { id: "pi.coding.show-sidebar", title: codingMessages.message("showSidebar") };
 const HideSidebar: Command = { id: "pi.coding.hide-sidebar", title: codingMessages.message("hideSidebar") };
 
+/** The button of the `right-sidebar` plugin, the one page item this bar shows. */
+const RIGHT_SIDEBAR_TOGGLE = "pi-roam-right-sidebar.toggle";
+
 /** The title bar's place for the sidebar button, which only the rail's foot can draw: the sidebar's state is there. */
 const toggleSlot = {
 	element: null as HTMLElement | null,
@@ -65,15 +68,17 @@ export function SpacesNoShowAround() {
 	return null;
 }
 
-/** Minimal dark title strip in the native title bar: the sidebar and new session buttons. */
-export function SpacesTitleBar({ form }: TitleBarViewProps) {
+/** Minimal dark title strip in the native title bar: the sidebar and new session buttons, the right sidebar's at its end. */
+export function SpacesTitleBar({ form, items }: TitleBarViewProps) {
 	const active = useActiveLocation();
+	const rightSidebar = items.find((item) => item.id === RIGHT_SIDEBAR_TOGGLE);
 
 	return (
 		<Layout.Header data-roam-spaces-bar="" data-title-bar="" data-top-bar={form}>
 			<div className={styles.bar}>
 				<span className={styles.toggleSlot} ref={toggleSlot.set} />
 				<NewSessionButton place={active.place} />
+				{rightSidebar === undefined ? null : <span className={styles.barEnd}>{rightSidebar.node}</span>}
 			</div>
 		</Layout.Header>
 	);

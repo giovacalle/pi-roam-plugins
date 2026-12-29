@@ -166,6 +166,11 @@ html[data-roam-layout="spaces"] [data-coding-splitter] {
 	display: contents;
 }
 
+.barEnd {
+	display: flex;
+	margin-inline-start: auto;
+}
+
 .newBtn {
 	--app-region: no-drag;
 	display: grid;
