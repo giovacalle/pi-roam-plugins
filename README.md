@@ -17,6 +17,22 @@ there first (`text-editor` is the only one today).
 One plugin per feature, so each can be turned off alone (`pi-roam plugin off <name>`). Together only when they replace the
 same part of the page: Pi Roam keeps one replacement per part.
 
+## What each plugin touches
+
+| Plugin | Replaces or adds | Leans on | Needs |
+| --- | --- | --- | --- |
+| [`layout`](layout/README.md) | `TitleBarView`, `RailView`, `RailFootView`, `PaneLayout`, `StartComposer`, `Hero`, `ShowAround` | the published `/v1/web/*` tokens and `RequestInbox` for "Needs you"; its start screen is a copy of `plugins/coding/start-composer.tsx` | — |
+| [`alerts`](alerts/README.md) | nothing drawn: an Inbox watcher and a server facet | `RequestInbox`, `admitOwner`, `osascript` | macOS |
+| [`status-bar`](status-bar/README.md) | a footer (`pageHold`), the Settings button and the `Readings` server facet | `ModelProvider.authorize`, `~/.ssh/config`, Claude Code's keychain, `python3` | `python3` |
+| [`chat-tab`](chat-tab/README.md) | the chat tab's title, in the DOM | `data-pane-tab="transcript"`: Pi Roam's markup, not a published token | — |
+| [`bottom-terminals`](bottom-terminals/README.md) | a panel under the chat | `pi.terminals.pane` in `SessionParts`, the session frame's markup | — |
+| [`text-editor`](text-editor/README.md) | an entry in the panes' "+" menu | `reachMachine` and the machine's `ExecutionEnv` | npm packages (CodeMirror) |
+| [`window-padding`](window-padding/README.md) | the `--window-edge` CSS variable | — | — |
+
+`chat-tab`, `bottom-terminals` and `layout`'s start screen lean on Pi Roam markup that Pi Roam does not publish, so check
+them after an upgrade; the others use published tokens and contracts. `layout` is a look: turn it off and the rest keeps
+working.
+
 ## What a machine needs
 
 - **Pi Roam 1.12.0** (each plugin's peer dependency is `^1.12.0`). Plugins that draw into Pi Roam's own markup
