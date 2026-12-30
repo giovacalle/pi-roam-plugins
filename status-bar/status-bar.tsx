@@ -14,7 +14,7 @@ import {
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
-import { MACHINES, type MachineLoad, type MachineName, type ProviderUsage, Readings } from "./contract.ts";
+import { type MachineLoad, type ProviderUsage, Readings } from "./contract.ts";
 import { creditLeft, gigabytes, type Level, levelOf, percent, shortWindows, span } from "./format.ts";
 import { ActivityIcon, ProviderIcon } from "./icons.tsx";
 import styles from "./status-bar.module.css";
@@ -34,6 +34,7 @@ const LOW_CREDIT = 20;
 
 const CPU_EVERY = 10_000;
 const MACHINE_EVERY = 5_000;
+const MACHINES_EVERY = 60_000;
 const USAGE_EVERY = 60_000;
 
 type Reader = ReturnType<typeof useReader>;
@@ -148,6 +149,8 @@ function Details({
 
 function Machines({ reader }: { readonly reader: Reader }) {
 	const cpu = useReading(reader, CPU_EVERY, (from, ctx) => from.cpu(ctx));
+	const list = useReading(reader, MACHINES_EVERY, (from, ctx) => from.machines(ctx));
+	const names = list.value ?? ["local"];
 	const shown = cpu.value === undefined ? "–" : `${Math.round(cpu.value)}%`;
 	return (
 		<Details
@@ -160,14 +163,14 @@ function Machines({ reader }: { readonly reader: Reader }) {
 				</>
 			}
 		>
-			{MACHINES.map((name) => (
+			{names.map((name) => (
 				<Machine key={name} name={name} reader={reader} />
 			))}
 		</Details>
 	);
 }
 
-function Machine({ name, reader }: { readonly name: MachineName; readonly reader: Reader }) {
+function Machine({ name, reader }: { readonly name: string; readonly reader: Reader }) {
 	const { value, failed } = useReading(reader, MACHINE_EVERY, (from, ctx) => from.machine({ name }, ctx));
 	const title = name === "local" ? (value?.host ?? "This device") : name;
 	const state = failed ? "offline" : value === undefined ? "…" : `up ${span(value.uptimeSeconds * 1000)}`;

@@ -1,6 +1,6 @@
 # Text editor
 
-A small text editor for files where a session runs — this Mac, and an SSH host such as `box-a`: open, edit, save,
+A small text editor for files where a session runs — this Mac, and an SSH host: open, edit, save,
 reload when something else changes the file, and a conflict banner when both sides changed it.
 
 - Its own entry in the session panes' "+" menu (`Text editor`): a pane beside the chat, as Files, listing the folder the

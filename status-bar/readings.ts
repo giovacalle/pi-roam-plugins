@@ -2,6 +2,26 @@
 
 import type { MachineLoad, PlanWindow, ProviderUsage } from "./contract.ts";
 
+/** The machines of the footer, from the config's JSON: this one first, then what `machines` names, once each. */
+export function machinesOf(config: string): string[] {
+	let parsed: unknown = {};
+	if (config.trim() !== "") {
+		try {
+			parsed = JSON.parse(config);
+		} catch {
+			throw new Error("status bar: ~/.config/pi/status-bar.json is not valid JSON");
+		}
+	}
+	const named = typeof parsed === "object" && parsed !== null && "machines" in parsed ? parsed.machines : undefined;
+	const machines = ["local"];
+	if (Array.isArray(named)) {
+		for (const name of named) {
+			if (typeof name === "string" && name !== "" && !machines.includes(name)) machines.push(name);
+		}
+	}
+	return machines;
+}
+
 /** The `key=value` lines of `machine.ts`'s script. */
 export function machineLoadOf(printed: string): MachineLoad {
 	const values = new Map(
