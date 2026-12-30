@@ -1,7 +1,15 @@
 // The rail's Inbox / Working / Away tabs, after Herdr's sidebar: Working holds the sessions running now, Inbox every
 // other live one (failed and waiting first), Away the archived ones. Archive and Restore move a session between them.
 
-import type { EpochMs, SelectionRow, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import {
+	type EpochMs,
+	type RequestId,
+	RequestInbox,
+	type SelectionRow,
+	type SessionId,
+	sessionOf,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { ReadAt, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -15,21 +23,26 @@ import {
 	homePath,
 	InboxIcon,
 	navigate,
+	PageConnection,
 	UnarchiveIcon,
 	useAction,
 	useArchived,
+	useHeld,
+	useMe,
 	useNames,
 	usePreHold,
+	useRegistry,
 	useSelection,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import type { RailModel, RailRow } from "@earendil-works/pi-roam/v1/web/coding";
 import { markOf, reasonOf, TimeAgo, useFailureWords } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ComponentType, type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { type SessionFacts, useSessionFacts } from "./session-facts.ts";
 import { type KeptFacts, loadKept, saveSeen } from "./session-memory.ts";
 import { RailSessions } from "./sessions-list.ts";
 import styles from "./spaces.module.css";
+import { allWaiting, waitingSessions } from "./waiting-sessions.ts";
 
 const INFO = ["info"] as const;
 const SCREEN = { screen: CodingApp } as const;
@@ -59,15 +72,19 @@ const STATUS_LABEL: Readonly<Record<Status, string>> = {
 };
 
 /** Inbox order: what asks for the person first. */
-const URGENCY: readonly Status[] = ["failed", "needs-you", "unread", "idle", "waiting", "working"];
+const URGENCY: readonly Status[] = ["needs-you", "failed", "unread", "idle", "waiting", "working"];
 
 /** The three tabs and the active one's list. */
 export function SessionTabs({ model }: { readonly model: RailModel }) {
 	const [tab, setTab] = useState(loadTab);
 	const live = useSelection(RailSessions, { workspace: model.root, ...SCREEN });
 	const archived = useArchived(model.root, SCREEN);
+	const waiting = useWaitingSessions();
 
-	const { inbox, working } = useMemo(() => splitLive(live.kind === "ready" ? live.rows : []), [live]);
+	const { inbox, working } = useMemo(
+		() => splitLive(live.kind === "ready" ? live.rows : [], waiting),
+		[live, waiting],
+	);
 	const away = useMemo(
 		() => (archived.kind === "ready" ? archived.rows.filter((row) => row.kind === SessionWorkspace.name) : []),
 		[archived],
@@ -76,7 +93,7 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `away` says when to read.
 	const kept = useMemo(() => (tab === "away" ? loadKept() : {}), [tab, away]);
 	const top = inbox[0];
-	const urgency = top === undefined ? "idle" : statusOf(top);
+	const urgency = top === undefined ? "idle" : statusOf(top, waiting);
 	const tone: Readonly<Record<TabId, Status>> = {
 		inbox: urgency,
 		working: working.length > 0 ? "working" : "idle",
@@ -90,6 +107,22 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 	const list = tab === "away" ? archived : live;
 	const rows = tab === "working" ? working : inbox;
 	const paging = useAction();
+	// Its own action: paging for a waiting session must never swallow a press on "Show more".
+	const pulling = useAction();
+	// A question in a session past the first page of the list: the next page is pulled, so its yellow never waits
+	// behind "Show more".
+	const missing = useMemo(
+		() =>
+			live.kind !== "ready"
+				? 0
+				: [...waiting].filter((session) => !live.rows.some((row) => sessionOf(row.row) === session)).length,
+		[live, waiting],
+	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `live` changes as its pages come in: read the count again.
+	useEffect(() => {
+		if (missing === 0 || live.kind !== "ready" || !live.moreAfter) return;
+		void pulling.overlap((ctx) => live.more(ctx));
+	}, [missing, live]);
 
 	const pick = (next: TabId) => {
 		setTab(next);
@@ -146,7 +179,7 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 									session={row.workspace}
 								/>
 							))
-						: rows.map((row) => <LiveItem key={row.row} model={model} row={row} />)}
+						: rows.map((row) => <LiveItem key={row.row} model={model} row={row} waiting={waiting} />)}
 				</ul>
 			)}
 			{list.kind === "ready" && list.moreAfter ? (
@@ -158,11 +191,19 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 	);
 }
 
-function LiveItem({ row, model }: { readonly row: SessionRow; readonly model: RailModel }) {
+function LiveItem({
+	row,
+	model,
+	waiting,
+}: {
+	readonly row: SessionRow;
+	readonly model: RailModel;
+	readonly waiting: ReadonlySet<SessionId>;
+}) {
 	const railRow = useMemo(() => railRowOf(row), [row]);
 	const selected = model.state.useSelected(railRow);
 	const preHold = usePreHold();
-	const status = statusOf(row);
+	const status = statusOf(row, waiting);
 	const reason = status === "failed" ? reasonOf(row) : undefined;
 	const why = useFailureWords(reason === undefined ? undefined : { reason }) ?? reason;
 	const facts = useSessionFacts(row.row, row.touchedAt);
@@ -403,21 +444,54 @@ function hasMore(list: { readonly kind: string; readonly moreAfter?: boolean }):
 	return list.moreAfter === true;
 }
 
-function splitLive(rows: readonly SessionRow[]) {
-	const working = rows.filter(isRunning);
+const NONE_WAITING: ReadonlySet<SessionId> = new Set();
+
+/** The sessions holding an unanswered `ask_user` question: the Inbox's pending Questions, read again as it moves. */
+function useWaitingSessions(): ReadonlySet<SessionId> {
+	const me = useMe();
+	const person = me?.kind === "person" ? me.person : undefined;
+	const inbox = useHeld(RequestInbox, person === undefined ? undefined : {}, ["revision"]);
+	const held = inbox.kind === "ready" ? inbox.held : undefined;
+	const revision = held?.data.revision;
+	const connection = useRegistry(PageConnection);
+	const connected = connection === undefined || connection === "connected";
+	const read = useAction(held).overlap;
+	const [waiting, setWaiting] = useState<ReadonlySet<SessionId>>(NONE_WAITING);
+	const generation = useRef(0);
+	const look = useEffectEvent(async () => {
+		if (held === undefined || !connected) return;
+		const mine = ++generation.current;
+		const rows = await allWaiting<RequestId>((after) =>
+			read((ctx) => held.plain.actionablePage({ limit: 50, ...(after === undefined ? {} : { after }) }, ctx)).then(
+				(reply) => (reply.kind === "done" ? reply.value : undefined),
+			),
+		);
+		// A newer read supersedes this one: its answer is already the page's state.
+		if (rows === undefined || mine !== generation.current) return;
+		setWaiting(waitingSessions(rows));
+	});
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the Inbox's revision says it moved: read again.
+	useEffect(() => {
+		void look();
+	}, [held, revision, connected]);
+	return waiting;
+}
+
+function splitLive(rows: readonly SessionRow[], waiting: ReadonlySet<SessionId>) {
+	const working = rows.filter((row) => isRunning(row, waiting));
 	const inbox = rows
-		.filter((row) => !isRunning(row))
-		.sort((a, b) => URGENCY.indexOf(statusOf(a)) - URGENCY.indexOf(statusOf(b)));
+		.filter((row) => !isRunning(row, waiting))
+		.sort((a, b) => URGENCY.indexOf(statusOf(a, waiting)) - URGENCY.indexOf(statusOf(b, waiting)));
 	return { inbox, working };
 }
 
-function isRunning(row: SessionRow): boolean {
-	const status = statusOf(row);
+function isRunning(row: SessionRow, waiting: ReadonlySet<SessionId>): boolean {
+	const status = statusOf(row, waiting);
 	return status === "working" || status === "waiting";
 }
 
-function statusOf(row: SessionRow): Status {
-	if (row.attention === "needs-you") return "needs-you";
+function statusOf(row: SessionRow, waiting: ReadonlySet<SessionId>): Status {
+	if (row.attention === "needs-you" || waiting.has(sessionOf(row.row))) return "needs-you";
 	const mark = markOf(row);
 	if (mark === "failed") return mark;
 	// The main conversation rests while its subagents still work: Herdr's "Waiting".
