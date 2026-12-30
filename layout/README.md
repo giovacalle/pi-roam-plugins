@@ -12,6 +12,12 @@ The one plugin that reshapes Pi Roam's desktop look after Herdr: title strip, se
 
 After any edit: `npm run format && npm run check && pi-roam plugin check . && pi-roam apply`.
 
+## Away cards
+
+Pi Roam lets nobody read an archived session, so its folder, machine and branch are the ones this browser last saw on
+its live card (`session-memory.ts`, in `localStorage`). A session never shown live here has an empty line until
+restored; "No project" means it really had none.
+
 ## Start screen
 
 `start-composer.tsx` is a trimmed copy of Pi Roam 1.12.0's own (`plugins/coding/start-composer.tsx`): its project,

@@ -21,6 +21,10 @@ export type SessionFacts = {
 	/** The machine's name when it isn't the one Pi Roam runs on. */
 	readonly machine: string | undefined;
 	readonly branch: string | undefined;
+	/** Folder and machine are in: with no folder, the session has none. */
+	readonly placed: boolean;
+	/** The branch was read, also when there is none. */
+	readonly branchRead: boolean;
 	/** What the main conversation does now, while it runs. */
 	readonly step: string | undefined;
 	readonly subagents: { readonly total: number; readonly running: number; readonly failed: number };
@@ -37,12 +41,16 @@ export function useSessionFacts(workspace: WorkspaceId, changed: number): Sessio
 	const where = useConversationLocation(session, undefined);
 	const location = where.kind === "ready" ? (where.chosen ?? undefined) : undefined;
 	const project = location === undefined || isScratch(location.folder) ? undefined : location;
+	const remote = useRemoteMachine(session, location);
+	const branch = useBranch(session, project, changed);
 
 	return {
 		folder: project?.folder.split(/[/\\]/).filter(Boolean).at(-1),
 		folderPath: project?.folder,
-		machine: useRemoteMachine(session, location),
-		branch: useBranch(session, project, changed),
+		machine: remote.name,
+		branch: branch.name,
+		placed: where.kind === "ready" && (location === undefined || remote.known),
+		branchRead: branch.read,
 		step: main === undefined ? undefined : stepOf(main),
 		subagents: {
 			total: subagents.length,
@@ -52,16 +60,26 @@ export function useSessionFacts(workspace: WorkspaceId, changed: number): Sessio
 	};
 }
 
-function useRemoteMachine(session: SessionId, location: Location | undefined): string | undefined {
+function useRemoteMachine(
+	session: SessionId,
+	location: Location | undefined,
+): { readonly known: boolean; readonly name: string | undefined } {
 	const machines = useMachines(session);
 	const devices = useThings(session, { kind: ThisDevice });
-	if (location === undefined || machines.kind !== "ready" || devices.kind !== "ready") return undefined;
-	if (devices.rows.some((row) => row.thing === location.machine)) return undefined;
-	return machines.rows.find((row) => row.machine === location.machine)?.name;
+	if (location === undefined || machines.kind !== "ready" || devices.kind !== "ready") {
+		return { known: false, name: undefined };
+	}
+	if (devices.rows.some((row) => row.thing === location.machine)) return { known: true, name: undefined };
+	const name = machines.rows.find((row) => row.machine === location.machine)?.name;
+	return { known: name !== undefined, name };
 }
 
 /** The branch of the repository holding `location`; none outside one, on a detached head or when it can't be read. */
-function useBranch(session: SessionId, location: Location | undefined, changed: number): string | undefined {
+function useBranch(
+	session: SessionId,
+	location: Location | undefined,
+	changed: number,
+): { readonly read: boolean; readonly name: string | undefined } {
 	const hold = useHeld(Vcs, location === undefined ? undefined : { session }, NO_READ);
 	const review = hold.kind === "ready" ? hold.held.plain : undefined;
 	const action = useAction();
@@ -82,7 +100,8 @@ function useBranch(session: SessionId, location: Location | undefined, changed: 
 			current = false;
 		};
 	}, [review, key, changed]);
-	return read !== undefined && read.key === key && read.branch !== "" ? read.branch : undefined;
+	if (read === undefined || read.key !== key) return { read: false, name: undefined };
+	return { read: true, name: read.branch === "" ? undefined : read.branch };
 }
 
 function stepOf({ run }: ConversationInfo): string | undefined {

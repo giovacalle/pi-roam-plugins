@@ -25,8 +25,9 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import type { RailModel, RailRow } from "@earendil-works/pi-roam/v1/web/coding";
 import { markOf, reasonOf, TimeAgo, useFailureWords } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ComponentType, type ReactNode, useMemo, useState } from "react";
+import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from "react";
 import { type SessionFacts, useSessionFacts } from "./session-facts.ts";
+import { type KeptFacts, loadKept, saveSeen } from "./session-memory.ts";
 import { RailSessions } from "./sessions-list.ts";
 import styles from "./spaces.module.css";
 
@@ -44,6 +45,8 @@ const TAB: Readonly<Record<TabId, { label: string; icon: ComponentType; empty: s
 };
 
 type SessionRow = SelectionRow<WorkspaceId>;
+/** What a card shows of its session: all of it while live, only where it worked once archived. */
+type CardFacts = KeptFacts & Pick<SessionFacts, "placed"> & Partial<Pick<SessionFacts, "subagents">>;
 type Status = "failed" | "needs-you" | "working" | "waiting" | "unread" | "idle";
 
 const STATUS_LABEL: Readonly<Record<Status, string>> = {
@@ -69,6 +72,9 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 		() => (archived.kind === "ready" ? archived.rows.filter((row) => row.kind === SessionWorkspace.name) : []),
 		[archived],
 	);
+	// Read again when the archive list changes: the session just archived is in it.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `away` says when to read.
+	const kept = useMemo(() => (tab === "away" ? loadKept() : {}), [tab, away]);
 	const top = inbox[0];
 	const urgency = top === undefined ? "idle" : statusOf(top);
 	const tone: Readonly<Record<TabId, Status>> = {
@@ -132,6 +138,7 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 						? away.map((row) => (
 								<AwayItem
 									archivedAt={row.archivedAt}
+									facts={kept[row.workspace]}
 									key={row.workspace}
 									name={row.name}
 									parent={row.parent}
@@ -160,6 +167,10 @@ function LiveItem({ row, model }: { readonly row: SessionRow; readonly model: Ra
 	const why = useFailureWords(reason === undefined ? undefined : { reason }) ?? reason;
 	const facts = useSessionFacts(row.row, row.touchedAt);
 	const detail = why ?? facts.step;
+	const { placed, folder, folderPath, machine, branch, branchRead } = facts;
+	useEffect(() => {
+		saveSeen(row.row, { placed, folder, folderPath, machine, branch, branchRead });
+	}, [row.row, placed, folder, folderPath, machine, branch, branchRead]);
 
 	return (
 		<SessionCard
@@ -203,16 +214,20 @@ function AwayItem({
 	root,
 	name,
 	archivedAt,
+	facts,
 }: {
 	readonly session: WorkspaceId;
 	readonly parent: WorkspaceId;
 	readonly root: WorkspaceId;
 	readonly name: string;
 	readonly archivedAt: EpochMs;
+	/** Where it worked when this browser last saw it live; none if it never did. */
+	readonly facts: KeptFacts | undefined;
 }) {
 	return (
 		<SessionCard
 			archive={false}
+			facts={facts && { ...facts, placed: true }}
 			name={name}
 			parent={parent}
 			root={root}
@@ -222,7 +237,10 @@ function AwayItem({
 			word="Archived"
 		>
 			{(text) => (
-				<div className={`${styles.sessionLink} ${styles.sessionAway}`} title={name}>
+				<div
+					className={`${styles.sessionLink} ${styles.sessionAway}`}
+					title={[name, facts?.folderPath].filter(Boolean).join("\n")}
+				>
 					{text}
 				</div>
 			)}
@@ -256,7 +274,7 @@ function SessionCard({
 	readonly status: Status;
 	readonly word: string;
 	readonly time: ReactNode;
-	readonly facts?: SessionFacts;
+	readonly facts?: CardFacts | undefined;
 	readonly detail?: string | undefined;
 	readonly archive: boolean;
 	readonly beforeMove?: () => void;
@@ -284,7 +302,9 @@ function SessionCard({
 						</span>
 					</span>
 					<span className={styles.sessionMeta}>
-						<span className={styles.sessionPlace}>{placeName ?? facts?.folder ?? "No project"}</span>
+						<span className={styles.sessionPlace}>
+							{placeName ?? facts?.folder ?? (facts?.placed ? "No project" : "")}
+						</span>
 						{time}
 					</span>
 					<SessionExtras detail={detail} facts={facts} status={status} />
@@ -340,7 +360,7 @@ function SessionExtras({
 	detail,
 	status,
 }: {
-	readonly facts: SessionFacts | undefined;
+	readonly facts: CardFacts | undefined;
 	readonly detail: string | undefined;
 	readonly status: Status;
 }) {
