@@ -11,12 +11,11 @@ A footer under the coding app's centre, after the one of Herdr's Pilot, and a Se
 - Right: how much of each plan is used (five hours / week), or the credit left. Click it for every window and its reset.
   The numbers come from the bundled `usage.py`, which asks the providers again at most every 5 minutes and caches the
   result in `~/Library/Caches/pi-roam-status-bar/usage.json` on macOS
-  (`${XDG_CACHE_HOME:-~/.cache}/pi-roam-status-bar/usage.json` elsewhere). Credentials come from Claude Code's keychain
-  (`~/.claude/.credentials.json` on Linux), the Antigravity ACP binary (`$AGY_ACP_BIN`, defaulting to
-  `~/.local/opt/agy-acp/current/agy_acp_server.par`), OpenRouter (`$OPENROUTER_API_KEY`, `openrouterApiKey`, or
-  `authFile`), and ChatGPT (`authFile`). Optional `authFile` (a JSON store with `openrouter` and `chatgpt`, or `openai-codex`, entries)
-  and `openrouterApiKey` live alongside `machines` in `~/.config/pi/status-bar.json` (override with
-  `$STATUS_BAR_CONFIG`).
+  (`${XDG_CACHE_HOME:-~/.cache}/pi-roam-status-bar/usage.json` elsewhere). OpenRouter and ChatGPT credentials come
+  directly from Pi Roam's own signed-in providers on this Pi (handed to `usage.py` on stdin, never via config files or
+  environment variables); Claude uses Claude Code's keychain (`~/.claude/.credentials.json` on Linux) and Antigravity
+  uses the agy ACP binary (`$AGY_ACP_BIN`, defaulting to `~/.local/opt/agy-acp/current/agy_acp_server.par`).
+  `~/.config/pi/status-bar.json` now only names `machines` (no `authFile` or `openrouterApiKey`).
 
 Only an owner sees it, and the page asks only while it is in view. Hidden on narrow screens.
 
