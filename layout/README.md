@@ -12,6 +12,13 @@ The one plugin that reshapes Pi Roam's desktop look after Herdr: title strip, se
 
 After any edit: `npm run format && npm run check && pi-roam plugin check . && pi-roam apply`.
 
+## Needs you
+
+A session with an unanswered `ask_user` question is yellow and says "Needs you", and sits first in the Inbox, after
+Herdr's blocked agents. Pi Roam sets no such attention on a session (`plugins/sessions/facts.ts`: the World's
+`needs-you` has no producer), so `waiting-sessions.ts` reads the pending `Question` requests of the Inbox
+(`RequestInbox`, `actionablePage`) and names their sessions. The `alerts` plugin is what tells you when you are away.
+
 ## Away cards
 
 Pi Roam lets nobody read an archived session, so its folder, machine and branch are the ones this browser last saw on
