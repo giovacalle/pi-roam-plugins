@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { cpus, homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import { pluginFile } from "@earendil-works/chord/plugins";
 import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { admitOwner } from "@earendil-works/pi-roam/v1/server";
 import { Readings } from "./contract.ts";
@@ -13,8 +14,8 @@ import { machineLoadOf, machinesOf, usageOf } from "./readings.ts";
 
 /** The machines the footer offers: this one, then the hosts the file names. Never in the repository. */
 const CONFIG = join(homedir(), ".config/pi/status-bar.json");
-/** Pi's own usage script. It keeps its answers and asks the providers again only past `--max-age`. */
-const USAGE_SCRIPT = join(homedir(), ".pi/agent/scripts/usage.py");
+/** Bundled usage script. It caches its answers and asks the providers again only past `--max-age`. */
+const USAGE_SCRIPT = pluginFile("usage.py");
 const USAGE_MAX_AGE_SECONDS = 300;
 
 export default defineFacet((host) => {
@@ -31,7 +32,9 @@ export default defineFacet((host) => {
 				return machineLoadOf(await machine(name));
 			},
 			usage: async () =>
-				usageOf(await run("python3", ["-I", USAGE_SCRIPT, "--max-age", String(USAGE_MAX_AGE_SECONDS)], 60_000)),
+				usageOf(
+					await run("python3", ["-B", "-I", USAGE_SCRIPT, "--max-age", String(USAGE_MAX_AGE_SECONDS)], 60_000),
+				),
 		}),
 		{ admit: admitOwner },
 	);

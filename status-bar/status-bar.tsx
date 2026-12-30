@@ -24,8 +24,8 @@ const INFO = ["info"] as const;
 
 /** The providers in the footer, in order; `group` is the one of its plans the footer shows. */
 const PROVIDERS: readonly { readonly id: string; readonly label: string; readonly group?: string }[] = [
-	{ id: "claude-bridge", label: "Claude" },
-	{ id: "openai-codex", label: "ChatGPT" },
+	{ id: "claude", label: "Claude" },
+	{ id: "chatgpt", label: "ChatGPT" },
 	{ id: "antigravity", label: "Gemini", group: "Gemini Models" },
 	{ id: "openrouter", label: "OpenRouter" },
 ];
