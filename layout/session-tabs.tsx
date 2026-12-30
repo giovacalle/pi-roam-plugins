@@ -107,6 +107,20 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 	const list = tab === "away" ? archived : live;
 	const rows = tab === "working" ? working : inbox;
 	const paging = useAction();
+	// A question in a session past the first page of the list: the next page is pulled, so its yellow never waits
+	// behind "Show more".
+	const missing = useMemo(
+		() =>
+			live.kind !== "ready"
+				? 0
+				: [...waiting].filter((session) => !live.rows.some((row) => sessionOf(row.row) === session)).length,
+		[live, waiting],
+	);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `live` changes as its pages come in: read the count again.
+	useEffect(() => {
+		if (missing === 0 || live.kind !== "ready" || !live.moreAfter) return;
+		void paging.overlap((ctx) => live.more(ctx));
+	}, [missing, live]);
 
 	const pick = (next: TabId) => {
 		setTab(next);
