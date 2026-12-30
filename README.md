@@ -21,22 +21,22 @@ same part of the page: Pi Roam keeps one replacement per part.
 
 | Plugin | Replaces or adds | Leans on | Needs |
 | --- | --- | --- | --- |
-| [`layout`](layout/README.md) | `TitleBarView`, `RailView`, `RailFootView`, `PaneLayout`, `StartComposer`, `Hero`, `ShowAround` | the published `/v1/web/*` tokens and `RequestInbox` for "Needs you"; its start screen is a copy of `plugins/coding/start-composer.tsx` | — |
-| [`alerts`](alerts/README.md) | nothing drawn: an Inbox watcher and a server facet | `RequestInbox`, `admitOwner`, `osascript` | macOS |
-| [`status-bar`](status-bar/README.md) | a footer (`pageHold`), the Settings button and the `Readings` server facet | `ModelProvider.authorize`, `~/.ssh/config`, Claude Code's keychain, `python3` | `python3` |
+| [`layout`](layout/README.md) | `TitleBarView`, `RailView`, `RailFootView`, `PaneLayout`, `StartComposer`, `Hero`, `ShowAround` | the published `/v1/web/*` tokens and `RequestInbox` for "Needs you"; Pi Roam's sidebar markup and a copy of `plugins/coding/start-composer.tsx` for the start screen | — |
+| [`alerts`](alerts/README.md) | nothing drawn: an Inbox watcher and a server facet | `RequestInbox`, `admitOwner` | macOS (`osascript`) |
+| [`status-bar`](status-bar/README.md) | a footer (`pageHold`), the Settings button and the `Readings` server facet | `ModelProvider.authorize`, Pi Roam's coding-app markup for the footer's place; SSH aliases from `~/.ssh/config` and Claude Code's keychain when there | `python3` for plan usage |
 | [`chat-tab`](chat-tab/README.md) | the chat tab's title, in the DOM | `data-pane-tab="transcript"`: Pi Roam's markup, not a published token | — |
-| [`bottom-terminals`](bottom-terminals/README.md) | a panel under the chat | `pi.terminals.pane` in `SessionParts`, the session frame's markup | — |
-| [`text-editor`](text-editor/README.md) | an entry in the panes' "+" menu | `reachMachine` and the machine's `ExecutionEnv` | npm packages (CodeMirror) |
+| [`bottom-terminals`](bottom-terminals/README.md) | a panel under the chat | `pi.terminals.pane` in `SessionParts`, the session frame's markup; the built-in `pi.terminals` stays on | — |
+| [`text-editor`](text-editor/README.md) | an entry in the panes' "+" menu | `reachMachine` and the machine's `ExecutionEnv`; the built-in `pi.files` stays on | npm packages (CodeMirror) |
 | [`window-padding`](window-padding/README.md) | the `--window-edge` CSS variable | — | — |
 
-`chat-tab`, `bottom-terminals` and `layout`'s start screen lean on Pi Roam markup that Pi Roam does not publish, so check
-them after an upgrade; the others use published tokens and contracts. `layout` is a look: turn it off and the rest keeps
-working.
+`chat-tab`, `bottom-terminals`, `status-bar` and `layout` (its sidebar and start screen) lean on Pi Roam markup or a
+structure Pi Roam does not publish, so check them after an upgrade; the rest use published tokens and contracts.
+`layout` is a look: turn it off and the rest keeps working.
 
 ## What a machine needs
 
-- **Pi Roam 1.12.0** (each plugin's peer dependency is `^1.12.0`). Plugins that draw into Pi Roam's own markup
-  (`chat-tab`, `bottom-terminals`, `layout`'s start screen) have to be checked after an upgrade; their READMEs say why.
+- **Pi Roam 1.12.0** (each plugin's peer dependency is `^1.12.0`). Plugins that lean on markup Pi Roam does not publish
+  (the table above says which) have to be checked after an upgrade; their READMEs say why.
 - **`python3`** for `status-bar`'s plan usage (`usage.py`, standard library only); Claude Code's keychain entry or
   `~/.claude/.credentials.json` for Claude's numbers, and the agy ACP binary for Antigravity's.
 - **macOS** for `alerts` (its banner is `osascript`); `status-bar` uses macOS's keychain and `security` there and
