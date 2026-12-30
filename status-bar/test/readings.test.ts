@@ -53,14 +53,14 @@ describe("the usage script's answer", () => {
 		const answer = usageOf(
 			JSON.stringify({
 				providers: {
-					"claude-bridge": { at: 5, windows: [{ name: "5h", used: 0.41, resetsAt: 9 }] },
+					claude: { at: 5, windows: [{ name: "5h", used: 0.41, resetsAt: 9 }] },
 					openrouter: { at: 5, windows: [], note: "$30.55 left · $31.93 this month" },
 					antigravity: { error: "timed out" },
 				},
 			}),
 		);
 		assert.deepEqual(answer, [
-			{ id: "claude-bridge", at: 5, windows: [{ name: "5h", used: 0.41, estimated: false, resetsAt: 9 }] },
+			{ id: "claude", at: 5, windows: [{ name: "5h", used: 0.41, estimated: false, resetsAt: 9 }] },
 			{ id: "openrouter", at: 5, windows: [], note: "$30.55 left · $31.93 this month" },
 			{ id: "antigravity", windows: [], error: "timed out" },
 		]);
