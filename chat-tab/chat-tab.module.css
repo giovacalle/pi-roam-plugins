@@ -79,9 +79,10 @@
 	min-inline-size: 0;
 }
 
-/* The branch, the longer one, is cut before the machine. */
-.where > span:last-child {
-	flex-shrink: 99;
+/* The branch is cut before the machine, which keeps up to half of the line. */
+.where > span:not(:last-child) {
+	flex-shrink: 0;
+	max-inline-size: 50%;
 }
 
 .icon {
