@@ -12,6 +12,7 @@ import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import styles from "./chat-tab.module.css";
 import { folderName, titleText, whereText } from "./facts.ts";
+import { GitBranchIcon, MachineIcon } from "./icons.tsx";
 import { useBranch } from "./use-branch.ts";
 
 export const ChatTabHost = plugin("pi-roam-chat-tab").sidePart<undefined>("host");
@@ -61,8 +62,27 @@ function Facts({ session, conversation }: { readonly session: SessionId; readonl
 	const tooltip = [title, place, folder === undefined ? undefined : location?.folder].filter(Boolean).join("\n");
 	return (
 		<span className={styles.facts} title={tooltip}>
-			<span className={styles.title}>{title}</span>
-			{place === undefined ? null : <span className={styles.where}>{place}</span>}
+			<span className={styles.title}>
+				{folder === undefined ? null : <span className={styles.folder}>{folder}/</span>}
+				{name}
+			</span>
+			{place === undefined ? null : (
+				<span className={styles.where}>
+					{machine ? (
+						<>
+							<MachineIcon />
+							<span>{machine}</span>
+						</>
+					) : null}
+					{machine && branch ? " - " : null}
+					{branch ? (
+						<>
+							<GitBranchIcon />
+							<span>{branch}</span>
+						</>
+					) : null}
+				</span>
+			)}
 		</span>
 	);
 }
