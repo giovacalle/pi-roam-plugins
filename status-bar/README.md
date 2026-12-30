@@ -15,7 +15,9 @@ A footer under the coding app's centre, after the one of Herdr's Pilot, and a Se
   directly from Pi Roam's own signed-in providers on this Pi (handed to `usage.py` on stdin, never via config files or
   environment variables); Claude uses Claude Code's keychain (`~/.claude/.credentials.json` on Linux) and Antigravity
   uses the agy ACP binary (`$AGY_ACP_BIN`, defaulting to `~/.local/opt/agy-acp/current/agy_acp_server.par`).
-  `~/.config/pi/status-bar.json` now only names `machines` (no `authFile` or `openrouterApiKey`).
+  `~/.config/pi/status-bar.json` holds the machines and nothing else.
+- Needs `python3` (standard library only). macOS brings the keychain and `security` for Claude Code's login; on Linux
+  the script reads `~/.claude/.credentials.json`.
 
 Only an owner sees it, and the page asks only while it is in view. Hidden on narrow screens.
 

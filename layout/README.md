@@ -10,7 +10,7 @@ The one plugin that reshapes Pi Roam's desktop look after Herdr: title strip, se
   Working / Away, framed panes.
 - `"pilot"`: compact top bar with a breadcrumb and tighter panes, Pi Roam's own look elsewhere.
 
-After any edit: `npm run format && npm run check && pi-roam plugin check . && pi-roam apply`.
+After any edit: `npm run format && npm run check && npm test && pi-roam plugin check . && pi-roam apply`.
 
 ## Needs you
 
