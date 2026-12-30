@@ -18,9 +18,9 @@ export default defineFacet((_host, self) => {
 			icon: EditIcon,
 			component: EditorPaneView,
 			route: editorRoute,
-			// Grouped beside the chat, a tab per file (the picker tab's name is the entry's title); kept mounted while
-			// another tab of its group shows, so switching away and back keeps the buffer where it was.
-			placement: "grouped",
+			// In a pane of its own beside the chat, as Files; a tab per file (the start tab's name is the entry's title); kept
+			// mounted while another tab of its group shows, so switching away and back keeps the buffer where it was.
+			placement: "beside",
 			tabs: "each",
 			keepMounted: true,
 			tabTitle: (spot) => (spot === undefined ? undefined : lastName(spot.path)),

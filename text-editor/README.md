@@ -3,8 +3,9 @@
 A small text editor for files where a session runs — this Mac, and an SSH host such as `box-a`: open, edit, save,
 reload when something else changes the file, and a conflict banner when both sides changed it.
 
-- Its own entry in the session panes' "+" menu (`Text editor`): a tab that chooses a machine and a file (Pi Roam's own
-  file picker), then the editor opens a tab per file, titled by the file's name.
+- Its own entry in the session panes' "+" menu (`Text editor`): a pane beside the chat, as Files, listing the folder the
+  chat works in on its machine. A file picked there opens in a tab of its own next to the list, titled by its name. Only
+  a chat with no folder shows a choice of machine.
 - `Cmd+S` saves and `Cmd+O` opens another file in a tab of its own: both are Pi Roam commands, so `keybindings.json` can
   change them (and no browser save dialog opens). `Cmd+F` is CodeMirror's own find bar inside the editor, not a Pi Roam
   command.

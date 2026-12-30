@@ -8,11 +8,8 @@ export const messages = textEditorPlugin.messages({
 	en: {
 		// The side entry's name, in the "+" menu and as a tab's title while no file is open.
 		title: "Text editor",
-		// The tab with no file: choose a file on a machine.
-		pickTitle: "Choose a file to edit",
-		pickMachine: "Machine",
-		pickFile: "Choose file…",
-		pickStart: "Editing opens a tab of its own; Save writes the file where the machine is.",
+		// The tab with no file, in a chat with no folder and no machine to use.
+		noMachine: "There is no machine whose files you can edit here.",
 		// The commands.
 		save: "Save file",
 		open: "Open file…",

@@ -159,25 +159,14 @@
 .picker {
 	display: flex;
 	flex-direction: column;
-	align-items: flex-start;
-	gap: 10px;
+	gap: 8px;
 	block-size: 100%;
 	box-sizing: border-box;
-	padding: 16px;
+	padding: 12px;
+	overflow: auto;
 	background: var(--pilot-canvas, var(--semantic-color-background-canvas));
 	color: var(--pilot-fg, var(--semantic-color-text-primary));
 	font-size: 12.5px;
-}
-
-.pickerTitle {
-	margin: 0;
-	font-size: 13px;
-	font-weight: 600;
-}
-
-.pickerNote {
-	margin: 0;
-	color: var(--pilot-muted, var(--semantic-color-text-secondary));
 }
 
 .machines {
