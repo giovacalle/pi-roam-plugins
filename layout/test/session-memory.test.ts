@@ -4,13 +4,13 @@ import { type KeptFacts, keepFacts, MAX_KEPT, parseKept, type SeenFacts } from "
 
 const SEEN: SeenFacts = {
 	placed: true,
-	folder: "webshop",
-	folderPath: "/home/me/webshop",
+	folder: "shop",
+	folderPath: "/home/me/projects/shop",
 	machine: "box-a",
 	branch: "main",
 	branchRead: true,
 };
-const KEPT: KeptFacts = { folder: "webshop", folderPath: "/home/me/webshop", machine: "box-a", branch: "main" };
+const KEPT: KeptFacts = { folder: "shop", folderPath: "/home/me/projects/shop", machine: "box-a", branch: "main" };
 
 describe("keepFacts", () => {
 	it("keeps where a session works", () => {

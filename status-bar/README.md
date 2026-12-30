@@ -4,8 +4,10 @@ A footer under the coding app's centre, after the one of Herdr's Pilot, and a Se
 
 - Under the sessions, as wide as the sidebar and hidden with it: Pi's Settings, which `layout`'s sidebar has no
   button for.
-- Left: this machine's CPU. Click it for CPU, memory and load of every machine in `MACHINES` (`contract.ts`): the one
-  Pi Roam runs on, then SSH aliases of its user's `~/.ssh/config`, reached without a password prompt.
+- Left: this machine's CPU. Click it for CPU, memory and load of every machine the config names
+  (`~/.config/pi/status-bar.json`: `{ "machines": ["local", "box-a"] }`): `local` is the one Pi Roam runs on, the others
+  are SSH aliases of its user's `~/.ssh/config`, reached without a password prompt. The hosts stay on each machine, never
+  in this repository; without the file the footer shows this machine alone.
 - Right: how much of each plan is used (five hours / week), or the credit left. Click it for every window and its reset.
   The numbers come from `~/.pi/agent/scripts/usage.py`, which asks the providers again at most every 5 minutes.
 
