@@ -82,6 +82,10 @@
 	background: var(--pilot-hover, var(--semantic-color-background-fill-ghost-neutral-hover));
 }
 
+.machine[aria-pressed="true"] {
+	border-color: var(--pilot-accent, var(--semantic-color-background-fill-primary));
+}
+
 .primary {
 	border-color: transparent;
 	background: var(--pilot-accent, var(--semantic-color-background-fill-primary));
