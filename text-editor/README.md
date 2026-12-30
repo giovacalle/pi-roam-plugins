@@ -73,4 +73,7 @@ reload when something else changes the file, and a conflict banner when both sid
   "Save mine over it" is offered when the file can be replaced (a deleted file), never for one that can't be compared
   (past 8 MiB). An empty draft over a deleted file stays dirty (no baseline) until saved or dropped.
 
-After any edit: `npm run format && npm run check && pi-roam plugin check . && pi-roam apply`.
+Its CodeMirror packages are npm dependencies: run `npm ci --omit=dev --omit=peer` in this folder once, before the
+first `pi-roam apply`.
+
+After any edit: `npm run format && npm run check && npm test && pi-roam plugin check . && pi-roam apply`.
