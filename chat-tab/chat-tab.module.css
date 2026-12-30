@@ -14,10 +14,20 @@
 	background: transparent;
 }
 
-/* Two lines fit the strip's height only without the button's own room. A button doesn't take the page's font by itself. */
+/* A button doesn't take the page's font by itself. Pi Roam's own strip has just the height of two lines. */
 [data-pane-tab="transcript"] > button:has(> .slot:not(:empty)) {
 	font-family: inherit;
 	padding-block: 0;
+}
+
+/* `layout`'s strips are 36px, right for one line. Every pane's grows with the chat's, so what is under them stays level;
+   the 5px in the tab and the 5px around it are the room its one-line tabs have. */
+[data-roam-panes]:has(.slot:not(:empty)) [data-pane-tabs] {
+	block-size: 52px;
+}
+
+[data-roam-panes] [data-pane-tab="transcript"] > button:has(> .slot:not(:empty)) {
+	padding-block: 5px;
 }
 
 .slot {
