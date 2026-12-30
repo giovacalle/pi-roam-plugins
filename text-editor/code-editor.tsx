@@ -170,6 +170,10 @@ const THEME: Extension = EditorView.theme({
 		lineHeight: "var(--semantic-typography-code-primary-line-height, 1.5)",
 		caretColor: "var(--pilot-fg, var(--semantic-color-text-primary))",
 	},
+	// `drawSelection` hides the browser's caret and draws its own, black unless told: unseen on a dark theme.
+	"&.cm-editor .cm-cursor, &.cm-editor .cm-dropCursor": {
+		borderLeft: "2px solid var(--pilot-fg, var(--semantic-color-text-primary))",
+	},
 	".cm-content": { minHeight: "100%", padding: "10px 0" },
 	".cm-scroller": { overflow: "auto" },
 	".cm-gutters": {
