@@ -1,0 +1,56 @@
+/* The tab's own title gives way to the two lines only while there are some. */
+[data-pane-title]:has(+ .slot:not(:empty)) {
+	display: none;
+}
+
+/* No border. The fill stays only beside other tabs, where it says which one is open. */
+[data-pane-tab="transcript"]:has(.slot:not(:empty)) {
+	border-color: transparent;
+	flex-shrink: 1;
+	max-inline-size: 280px;
+}
+
+[data-pane-tab="transcript"]:only-child:has(.slot:not(:empty)) {
+	background: transparent;
+}
+
+/* Two lines fit the strip's height only without the button's own room. A button doesn't take the page's font by itself. */
+[data-pane-tab="transcript"] > button:has(> .slot:not(:empty)) {
+	font-family: inherit;
+	padding-block: 0;
+}
+
+.slot {
+	display: flex;
+	min-inline-size: 0;
+}
+
+.slot:empty {
+	display: none;
+}
+
+.facts {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+	text-align: start;
+}
+
+.title,
+.where {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.title {
+	font-size: 12px;
+	line-height: 16px;
+}
+
+.where {
+	font-size: 11px;
+	font-weight: 400;
+	line-height: 14px;
+	opacity: 0.65;
+}

@@ -4,6 +4,7 @@ Personal plugins for Pi Roam, one per folder. Install one with `pi-roam plugin i
 
 - [`layout`](layout/README.md): desktop look after Herdr (title strip, session sidebar, pane frames) and its keys.
 - [`bottom-terminals`](bottom-terminals/README.md): a terminal panel at the bottom of a session, over Pi Roam's own terminals.
+- [`chat-tab`](chat-tab/README.md): the chat's tab says `folder/name` over `machine - branch`, after Herdr, in place of "Chat".
 - [`status-bar`](status-bar/README.md): a footer with machine load and plan usage, and a Settings button.
 - [`text-editor`](text-editor/README.md): a text editor for files where a session runs: tabs, save, reload, conflicts.
 - [`window-padding`](window-padding/README.md): even room at the window's edges, until Pi Roam minds macOS 26's corners.
