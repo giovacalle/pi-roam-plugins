@@ -51,7 +51,9 @@ function AlertWatch(): null {
 			if (quiet() || mine !== generation.current) return;
 			if (told.has(alert.request)) continue;
 			told.add(alert.request);
-			await send((ctx) => notify.notify({ title: alert.title, body: alert.body }, ctx));
+			const sent = await send((ctx) => notify.notify({ title: alert.title, body: alert.body }, ctx));
+			// A banner that did not show is not told: the next read tries again.
+			if (sent.kind !== "done") told.delete(alert.request);
 		}
 	});
 
@@ -59,6 +61,18 @@ function AlertWatch(): null {
 	useEffect(() => {
 		void look();
 	}, [held, revision, connected, notify]);
+	// A question that arrived while the page had the focus is told when the person leaves it: nothing else moves then.
+	useEffect(() => {
+		const wake = () => void look();
+		window.addEventListener("blur", wake);
+		window.addEventListener("focus", wake);
+		document.addEventListener("visibilitychange", wake);
+		return () => {
+			window.removeEventListener("blur", wake);
+			window.removeEventListener("focus", wake);
+			document.removeEventListener("visibilitychange", wake);
+		};
+	}, []);
 	return null;
 }
 
