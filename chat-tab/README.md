@@ -7,10 +7,11 @@ folder/session name
 machine - branch
 ```
 
-A long line ends in an ellipsis; hovering shows all of it, with the folder's path. The branch is read again as a run
-starts or ends. The tab has no border, and no fill either while it is alone (without `layout`, Pi Roam's own tab lines
-stay). What isn't known is left out, as is a folder Pi Roam made for a session without one. "Chat" stays until the
-session has a name. A phone has no tabs, so nothing changes there.
+The folder is dimmed, and the machine and the branch each have Herdr's icon. A long line ends in an ellipsis; hovering
+shows all of it, with the folder's path. The branch is read again as a run starts or ends. The tab has no border, and no
+fill either while it is alone (without `layout`, Pi Roam's own tab lines stay). What isn't known is left out, as is a
+folder Pi Roam made for a session without one. "Chat" stays until the session has a name. A phone has no tabs, so
+nothing changes there.
 
 With `layout`, the tab strip of every pane grows from 36 to 52px while the tab has its two lines, so they have room
 around them and the panes stay level.
