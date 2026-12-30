@@ -1,4 +1,4 @@
-// The editor, a session's side entry: a tab per file (`EditorPaneView`), and a tab with no file choosing one. A file's
+// The editor, a session's side entry: a tab per file (`EditorPaneView`), and a tab listing the chat's folder. A file's
 // tab reads the file through `TextFile` (`contract.ts`), shows it in CodeMirror, saves it with the snapshot it was
 // read from, and polls the file's size and last change on disk: a change made otherwise reloads a clean buffer by
 // itself, and a dirty one shows the conflict banner (reload theirs, or save mine over it). Unsaved edits are kept in a
@@ -58,7 +58,10 @@ export function EditorPaneView({ session, conversation, route }: SidePartProps<E
 	return <FileTab key={`${spot.machine}\u001f${spot.path}`} session={session} spot={spot} />;
 }
 
-/** The tab with no file: pick a machine (the session's one first), then a file to edit in a tab of its own. */
+/**
+ * The tab with no file: the files of the folder the chat works in, on its machine, each opened in a tab of its own
+ * beside this one. Only a chat with no folder is asked for a machine (its home then).
+ */
 function PickerTab({
 	conversation,
 	route,
@@ -71,30 +74,23 @@ function PickerTab({
 	const { t } = useMessages(messages);
 	const where = useConversationLocation(session, conversation);
 	const machines = useMachines(session as unknown as WorkspaceId);
+	const side = useSessionSide();
 	const Picker = useComponent(FilePicker);
-	const sheet = useSheet();
-	const rows = machines.kind === "ready" ? machines.rows.filter((row) => row.access === "use") : [];
-	const preferred = where.kind === "ready" ? where.chosen?.machine : undefined;
 	const [picked, setPicked] = useState<MachineId | undefined>(undefined);
-	const active =
-		picked !== undefined && rows.some((row) => row.machine === picked)
-			? picked
-			: preferred !== undefined && rows.some((row) => row.machine === preferred)
-				? preferred
-				: rows[0]?.machine;
-	const start =
-		where.kind === "ready" && where.chosen !== null && where.chosen.machine === active
-			? where.chosen.folder
-			: undefined;
+	const chosen = where.kind === "ready" ? where.chosen : null;
+	const rows =
+		where.kind === "ready" && chosen === null && machines.kind === "ready"
+			? machines.rows.filter((row) => row.access === "use")
+			: [];
+	const machine = chosen?.machine ?? rows.find((row) => row.machine === picked)?.machine ?? rows[0]?.machine;
+	const failure = where.kind === "failed" ? where.error : where.kind === "unavailable" ? where.why : undefined;
 	return (
 		<section className={styles.picker} data-text-editor-picker="">
-			<h3 className={styles.pickerTitle}>{t("pickTitle")}</h3>
-			<p className={styles.pickerNote}>{t("pickStart")}</p>
 			{rows.length > 1 ? (
 				<div className={styles.machines}>
 					{rows.map((row) => (
 						<button
-							aria-pressed={row.machine === active}
+							aria-pressed={row.machine === machine}
 							className={styles.machine}
 							key={row.machine}
 							onClick={() => setPicked(row.machine)}
@@ -105,30 +101,33 @@ function PickerTab({
 					))}
 				</div>
 			) : null}
-			<button
-				className={styles.primary}
-				data-text-editor-pick=""
-				disabled={active === undefined || Picker === undefined}
-				onClick={() => sheet.open("pick")}
-				type="button"
-			>
-				{t("pickFile")}
-			</button>
-			{sheet.isOpen("pick") && active !== undefined && Picker !== undefined ? (
+			{failure === undefined ? null : <output className={styles.error}>{failure}</output>}
+			{machine === undefined || Picker === undefined ? (
+				failure === undefined ? (
+					<p className={styles.note}>{t(where.kind === "loading" ? "loading" : "noMachine")}</p>
+				) : null
+			) : (
 				<Picker
-					machine={active}
-					onClose={sheet.close}
+					frame="inline"
+					// The chat moved to another folder: the list starts there.
+					key={`${machine}\u001f${chosen?.folder ?? ""}`}
+					machine={machine}
+					onClose={NOTHING}
 					onPick={(path) => {
-						sheet.close();
-						route.go({ machine: active, path });
+						const spot = { machine, path };
+						if (side === undefined) route.go(spot);
+						else side.open(TextEditorPane, spot, { pending: false });
 					}}
-					start={start}
+					start={chosen?.folder}
 					workspace={session}
 				/>
-			) : null}
+			)}
 		</section>
 	);
 }
+
+/** An inline picker never closes. */
+const NOTHING = () => {};
 
 /** The editor of one file: read, edit, save, reload on a change made otherwise, conflicts. */
 function FileTab({ session, spot }: { readonly session: SessionId; readonly spot: EditorSpot }) {
