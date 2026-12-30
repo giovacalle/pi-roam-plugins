@@ -2,9 +2,10 @@
 """Live subscription plan usage for Claude, ChatGPT and Antigravity, plus
 OpenRouter credits, as JSON.
 
-    usage.py              cached result (refetched when older than --max-age)
-    usage.py --max-age 0  always fetch
-    usage.py --text       human-readable lines instead of JSON
+    usage.py                      cached result (refetched when older than --max-age)
+    usage.py --max-age 0          always fetch
+    usage.py --text               human-readable lines instead of JSON
+    usage.py --credentials-stdin  read OpenRouter / ChatGPT credentials as JSON on stdin
 
 Output: {"at": ms, "providers": {name: {"at": ms, "windows": [...], "note"?: str} | {"error": str}}}
 Each window: {"name": "5h" | "7d" | "weekly" | ..., "group"?: str, "used": 0..1, "resetsAt"?: ms}.
@@ -18,16 +19,15 @@ it, so readings stay live while Claude Code goes unused.
 antigravity: a short-lived agy ACP server ($AGY_ACP_BIN, defaulting to
 ~/.local/opt/agy-acp/current/agy_acp_server.par) answering its own `/usage` command, which
 spends no quota. Takes ~10 s.
-openrouter: GET openrouter.ai/api/v1/credits and /api/v1/key with an API key from
-$OPENROUTER_API_KEY, `openrouterApiKey`, or `authFile` in ~/.config/pi/status-bar.json
-(override the config path with $STATUS_BAR_CONFIG). A balance, not a plan: credits are
-lifetime top-ups minus lifetime spend, so the facts ride on the note (balance left, this
-month's spend) and only a per-key spend cap draws a bar.
-chatgpt: GET chatgpt.com/backend-api/wham/usage (the endpoint behind the Codex CLI's
-/status) with the `chatgpt` OAuth entry (or `openai-codex`, the name some stores use) of
-`authFile` in ~/.config/pi/status-bar.json.
-An expired token is refreshed via OpenAI's OAuth endpoint and written back atomically (0600)
-to that authFile, under the entry's own key, so the shared store stays in sync.
+openrouter: GET openrouter.ai/api/v1/credits and /api/v1/key with the API key from Pi Roam's
+signed-in OpenRouter provider, handed over as JSON on stdin by the plugin's server facet
+(`{"openrouter": {"key": "..."}}`). A balance, not a plan: credits are lifetime top-ups
+minus lifetime spend, so the facts ride on the note (balance left, this month's spend) and
+only a per-key spend cap draws a bar.
+chatgpt: GET chatgpt.com/backend-api/wham/usage with the bearer token from Pi Roam's
+signed-in ChatGPT provider, handed over as JSON on stdin by the plugin's server facet
+(`{"chatgpt": {"access": "...", "accountId"?: "..."}}`). Pi Roam refreshes the token when
+authorizing, so this script never refreshes or writes credentials back.
 
 Providers are fetched in parallel; one failing never hides the others. The cache lives in
 ~/Library/Caches/pi-roam-status-bar/usage.json on macOS and
@@ -48,7 +48,6 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -56,17 +55,58 @@ from datetime import datetime, timezone
 HOME = os.path.expanduser("~")
 AGY_TIMEOUT = 40
 BAD_TOKEN_RE = re.compile(r"[\s\x00-\x1f\x7f]")
+BEARER_RE = re.compile(r"(?i)\b(Bearer)\s+[^\s,;\"'<>()\[\]{}]+")
 ERROR_LIMIT = 160
 
+_SECRETS = set()
+_SECRETS_LOCK = threading.Lock()
 
-def validate_token(token, message):
+
+class MissingCredentials(RuntimeError):
+    """Raised when a provider has no credentials for this run."""
+
+
+def remember_secret(value):
+    if isinstance(value, str):
+        trimmed = value.strip()
+        if trimmed:
+            with _SECRETS_LOCK:
+                _SECRETS.add(trimmed)
+                if value != trimmed:
+                    _SECRETS.add(value)
+
+
+def remember_credentials(credentials):
+    if not isinstance(credentials, dict):
+        return
+    for provider, field in (("openrouter", "key"), ("chatgpt", "access")):
+        entry = credentials.get(provider)
+        if isinstance(entry, dict):
+            remember_secret(entry.get(field))
+
+
+def remember_claude_oauth(oauth):
+    if isinstance(oauth, dict):
+        remember_secret(oauth.get("accessToken"))
+        remember_secret(oauth.get("refreshToken"))
+
+
+def validate_token(token, message, *, secret=True):
+    if secret:
+        remember_secret(token)
     if BAD_TOKEN_RE.search(token):
         raise RuntimeError(message)
     return token
 
 
 def scrub_error(err, limit=ERROR_LIMIT):
-    msg = re.sub(r"[\s\x00-\x1f\x7f]+", " ", str(err) or type(err).__name__).strip()
+    msg = str(err) or type(err).__name__
+    with _SECRETS_LOCK:
+        secrets = sorted(_SECRETS, key=len, reverse=True)
+    for secret in secrets:
+        msg = msg.replace(secret, "***")
+    msg = re.sub(r"[\s\x00-\x1f\x7f]+", " ", msg).strip()
+    msg = BEARER_RE.sub(r"\1 ***", msg)
     if not msg:
         msg = type(err).__name__
     if len(msg) > limit:
@@ -82,31 +122,23 @@ def cache_path():
     return os.path.join(base, "pi-roam-status-bar", "usage.json")
 
 
-def config_path():
-    raw = os.environ.get("STATUS_BAR_CONFIG", "").strip()
-    return os.path.expanduser(raw) if raw else os.path.join(HOME, ".config", "pi", "status-bar.json")
-
-
-def read_config():
-    path = config_path()
-    try:
-        with open(path) as f:
-            data = json.load(f)
-    except FileNotFoundError:
+def parse_credentials(raw):
+    """Parses the JSON credential object handed over on stdin; missing or invalid input becomes {}."""
+    if not raw or not raw.strip():
         return {}
-    except (OSError, ValueError) as e:
-        raise RuntimeError(f"could not read config ({e})") from None
-    if not isinstance(data, dict):
-        raise RuntimeError("config must be a JSON object")
-    return data
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
-def auth_file_path(cfg=None):
-    cfg = read_config() if cfg is None else cfg
-    raw = cfg.get("authFile")
-    if isinstance(raw, str) and raw.strip():
-        return os.path.expanduser(raw.strip())
-    return None
+def read_credentials_stdin(stream=None):
+    stream = sys.stdin if stream is None else stream
+    try:
+        return parse_credentials(stream.read())
+    except OSError:
+        return {}
 
 
 def now_ms():
@@ -162,12 +194,15 @@ def claude_store():
                              capture_output=True, text=True, timeout=10)
         if raw.returncode != 0:
             raise RuntimeError("no Claude Code credentials in the keychain")
-        return json.loads(raw.stdout)
-    try:
-        with open(credentials_path()) as f:
-            return json.load(f)
-    except FileNotFoundError:
-        raise RuntimeError("no Claude Code credentials in ~/.claude/.credentials.json") from None
+        data = json.loads(raw.stdout)
+    else:
+        try:
+            with open(credentials_path()) as f:
+                data = json.load(f)
+        except FileNotFoundError:
+            raise RuntimeError("no Claude Code credentials in ~/.claude/.credentials.json") from None
+    remember_claude_oauth(data.get("claudeAiOauth") if isinstance(data, dict) else None)
+    return data
 
 
 def save_claude_store(data):
@@ -195,7 +230,9 @@ def save_claude_store(data):
 
 
 def claude_oauth():
-    return claude_store()["claudeAiOauth"]
+    oauth = claude_store()["claudeAiOauth"]
+    remember_claude_oauth(oauth)
+    return oauth
 
 
 def take_lock(path, busy="Claude Code is refreshing its token"):
@@ -226,6 +263,7 @@ def refresh_claude():
             taken.append(lock)
         store = claude_store()
         oauth = store["claudeAiOauth"]
+        remember_claude_oauth(oauth)
         if oauth.get("expiresAt", 0) > now_ms():
             return oauth  # another process refreshed it meanwhile
         if not oauth.get("refreshToken"):
@@ -240,6 +278,7 @@ def refresh_claude():
         oauth = {**oauth, "accessToken": reply["access_token"],
                  "refreshToken": reply.get("refresh_token") or oauth["refreshToken"],
                  "expiresAt": now + int(reply["expires_in"]) * 1000}
+        remember_claude_oauth(oauth)
         if reply.get("refresh_token_expires_in"):
             oauth["refreshTokenExpiresAt"] = now + int(reply["refresh_token_expires_in"]) * 1000
         save_claude_store({**store, "claudeAiOauth": oauth})
@@ -252,7 +291,7 @@ def refresh_claude():
                 pass
 
 
-def claude():
+def claude(_credentials=None):
     oauth = claude_oauth()
     if oauth.get("expiresAt", 0) <= now_ms():
         oauth = refresh_claude()
@@ -347,7 +386,7 @@ def kill_group(pid):
         pass
 
 
-def antigravity():
+def antigravity(_credentials=None):
     binary = agy_bin()
     if not os.access(binary, os.X_OK):
         raise RuntimeError("agy ACP server not installed")
@@ -406,32 +445,14 @@ def antigravity():
 # --- OpenRouter ----------------------------------------------------------------
 
 
-def openrouter_key():
+def openrouter_key(credentials=None):
     bad_key = "the OpenRouter key has characters a key cannot have"
-    raw = os.environ.get("OPENROUTER_API_KEY", "")
-    if raw.strip():
-        return validate_token(raw, bad_key)
-    cfg = read_config()
-    cfg_key = cfg.get("openrouterApiKey")
-    if isinstance(cfg_key, str) and cfg_key.strip():
-        return validate_token(cfg_key, bad_key)
-    path = auth_file_path(cfg)
-    if not path:
-        raise RuntimeError(
-            "no OpenRouter key (set OPENROUTER_API_KEY, or openrouterApiKey / authFile in ~/.config/pi/status-bar.json)"
-        )
-    try:
-        with open(path) as f:
-            store = json.load(f)
-    except (OSError, ValueError):
-        raise RuntimeError("could not read openrouter entry from authFile") from None
-    entry = store.get("openrouter") if isinstance(store, dict) else None
+    entry = credentials.get("openrouter") if isinstance(credentials, dict) else None
     if isinstance(entry, dict):
-        for field in ("access", "key"):
-            val = entry.get(field)
-            if isinstance(val, str) and val.strip():
-                return validate_token(val, bad_key)
-    raise RuntimeError("no openrouter key in authFile")
+        val = entry.get("key")
+        if isinstance(val, str) and val.strip():
+            return validate_token(val, bad_key)
+    raise MissingCredentials("no OpenRouter key (sign in to OpenRouter in Pi Roam)")
 
 
 def money(amount):
@@ -439,11 +460,11 @@ def money(amount):
     return f"${amount:,.0f}" if float(amount).is_integer() else f"${amount:,.2f}"
 
 
-def openrouter():
+def openrouter(credentials=None):
     """A balance, not a plan: /credits reports lifetime top-ups and lifetime spend, so a
     spent/top-ups bar would climb to 100% forever and read as an exhausted quota. The
     facts go on the note; a bar appears only for a per-key spend cap."""
-    key = openrouter_key()
+    key = openrouter_key(credentials)
 
     def get(path):
         req = urllib.request.Request(f"https://openrouter.ai/api/v1/{path}",
@@ -468,60 +489,19 @@ def openrouter():
 
 # --- ChatGPT (Codex OAuth) -----------------------------------------------------
 
-# The endpoint behind the Codex CLI's /status: the account's own rate-limit windows.
 CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
-# OpenAI's Codex CLI OAuth client; its refresh token rotates, as Claude's does.
-CODEX_TOKEN_URL = "https://auth.openai.com/oauth/token"
-CODEX_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 CODEX_JWT_CLAIM = "https://api.openai.com/auth"
 
 
-def codex_credential():
-    """The stored ChatGPT credential and the key it lives under: `chatgpt` first, then `openai-codex`."""
-    path = auth_file_path()
-    if not path:
-        raise RuntimeError("no ChatGPT credentials (set authFile in ~/.config/pi/status-bar.json)")
-    try:
-        with open(path) as f:
-            store = json.load(f)
-    except (OSError, ValueError):
-        raise RuntimeError("could not read the ChatGPT credential from authFile") from None
-    if not isinstance(store, dict):
-        raise RuntimeError("could not read the ChatGPT credential from authFile")
-    for key in ("chatgpt", "openai-codex"):
-        entry = store.get(key)
-        if isinstance(entry, dict) and isinstance(entry.get("access"), str) and entry["access"].strip():
-            validate_token(entry["access"], "the ChatGPT access token has characters a token cannot have")
-            return entry, path, key
-    raise RuntimeError("no ChatGPT credentials in authFile")
-
-
-def read_credential_store(path):
-    """Reads a credential store JSON object, refusing to proceed if it cannot be read or parsed."""
-    try:
-        with open(path) as f:
-            store = json.load(f)
-    except (OSError, ValueError):
-        raise RuntimeError("could not read the credential store; refusing to overwrite it") from None
-    if not isinstance(store, dict):
-        raise RuntimeError("could not read the credential store; refusing to overwrite it")
-    return store
-
-
-def save_codex_credential(path, entry, key):
-    """Writes the refreshed entry back beside the other providers, under `key`, as an atomic 0600 file."""
-    store = read_credential_store(path)
-    store[key] = entry
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".auth.")
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump(store, f)
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
+def codex_credential(credentials=None):
+    """The ChatGPT credential handed over on stdin (`{"chatgpt": {"access": ..., "accountId"?: ...}}`)."""
+    entry = credentials.get("chatgpt") if isinstance(credentials, dict) else None
+    if isinstance(entry, dict):
+        access = entry.get("access")
+        if isinstance(access, str) and access.strip():
+            validate_token(access, "the ChatGPT access token has characters a token cannot have")
+            return entry
+    raise MissingCredentials("no ChatGPT credentials (sign in to ChatGPT in Pi Roam)")
 
 
 def codex_account_id(access):
@@ -533,48 +513,6 @@ def codex_account_id(access):
     except (IndexError, ValueError, AttributeError):
         return None
     return claim.get("chatgpt_account_id") or None
-
-
-def refresh_codex(entry, path, key):
-    """Refreshes an expired ChatGPT token under a lock beside authFile and writes it back
-    so the shared store stays current."""
-    lock = os.path.abspath(path) + ".lock"
-    taken = False
-    try:
-        take_lock(lock, "the credential store is being refreshed")
-        taken = True
-        store = read_credential_store(path)
-        current = store.get(key)
-        if isinstance(current, dict) and isinstance(current.get("access"), str) and current["access"].strip():
-            entry = current
-            if (entry.get("expires") or 0) > now_ms():
-                return entry  # another process refreshed it meanwhile
-        if not entry.get("refresh"):
-            raise RuntimeError("ChatGPT token expired and has no refresh token")
-        body = urllib.parse.urlencode({"grant_type": "refresh_token", "client_id": CODEX_CLIENT_ID,
-                                       "refresh_token": entry["refresh"]}).encode()
-        req = urllib.request.Request(CODEX_TOKEN_URL, data=body, method="POST",
-                                     headers={"Content-Type": "application/x-www-form-urlencoded"})
-        with urllib.request.urlopen(req, timeout=20) as res:
-            reply = json.load(res)
-        access = reply.get("access_token")
-        if not access:
-            raise RuntimeError("ChatGPT token refresh returned no access token")
-        validate_token(access, "the ChatGPT access token has characters a token cannot have")
-        fresh = {**entry, "access": access,
-                 "refresh": reply.get("refresh_token") or entry["refresh"],
-                 "expires": now_ms() + int(reply.get("expires_in") or 3600) * 1000}
-        account = codex_account_id(access)
-        if account:
-            fresh["accountId"] = account
-        save_codex_credential(path, fresh, key)
-        return fresh
-    finally:
-        if taken:
-            try:
-                os.rmdir(lock)
-            except OSError:
-                pass
 
 
 def codex_windows(data):
@@ -599,15 +537,14 @@ def codex_windows(data):
     return windows
 
 
-def codex():
-    entry, path, key = codex_credential()
-    if (entry.get("expires") or 0) <= now_ms():
-        entry = refresh_codex(entry, path, key)
-    access = validate_token(entry["access"], "the ChatGPT access token has characters a token cannot have")
-    account = entry.get("accountId") or codex_account_id(access)
+def codex(credentials=None):
+    entry = codex_credential(credentials)
+    access = entry["access"]
+    raw_account = entry.get("accountId")
+    account = raw_account if isinstance(raw_account, str) and raw_account.strip() else codex_account_id(access)
     if not account:
         raise RuntimeError("ChatGPT credential has no accountId")
-    validate_token(account, "the ChatGPT accountId has characters a header cannot have")
+    validate_token(account, "the ChatGPT accountId has characters a header cannot have", secret=False)
     return codex_windows(get_json(CODEX_USAGE_URL, {
         "Authorization": f"Bearer {access}",
         "chatgpt-account-id": account,
@@ -621,10 +558,26 @@ def codex():
 PROVIDERS = {"claude": claude, "chatgpt": codex, "antigravity": antigravity, "openrouter": openrouter}
 
 
-def fetch():
+def missing_credentials(credentials):
+    """Providers whose stdin credentials are absent for this run, mapped to their sign-in error."""
+    missing = {}
+    for name, check in (("openrouter", openrouter_key), ("chatgpt", codex_credential)):
+        try:
+            check(credentials)
+        except MissingCredentials as e:
+            missing[name] = scrub_error(e)
+        except RuntimeError:
+            pass
+    return missing
+
+
+def fetch(credentials=None):
+    creds = credentials or {}
+    remember_credentials(creds)
+
     def one(fn):
         try:
-            result = fn()
+            result = fn(creds)
             if isinstance(result, list):
                 result = {"windows": result}
             payload = {"at": now_ms(), "windows": result.get("windows") or []}
@@ -711,17 +664,30 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--max-age", type=int, default=300, help="seconds a cached result stays fresh (default 300)")
     ap.add_argument("--text", action="store_true", help="human-readable output")
+    ap.add_argument(
+        "--credentials-stdin",
+        action="store_true",
+        help="read a JSON credentials object from stdin (also read when stdin is piped)",
+    )
     args = ap.parse_args()
+    credentials = read_credentials_stdin() if (args.credentials_stdin or not sys.stdin.isatty()) else {}
+    missing = missing_credentials(credentials)
     data = read_cache()
     if not data or not isinstance(data.get("providers"), dict) or now_ms() - data.get("at", 0) > args.max_age * 1000:
-        fresh = fetch()
-        # Keep the last good snapshot of a provider that failed this time, marked with the error.
+        fresh = fetch(credentials)
+        # Keep the last good snapshot of a provider that failed transiently, marked with the error.
+        # Providers missing credentials for this run never carry an old snapshot over.
         for name, p in fresh["providers"].items():
             old = (data or {}).get("providers", {}).get(name, {})
-            if "error" in p and "windows" in old:
+            if "error" in p and "windows" in old and name not in missing:
                 fresh["providers"][name] = {**old, "error": p["error"]}
         data = fresh
         write_cache(data)
+    elif missing:
+        providers = dict(data["providers"])
+        for name, err in missing.items():
+            providers[name] = {"error": err}
+        data = {**data, "providers": providers}
     data = shown(data)
     print(text(data) if args.text else json.dumps(data))
 
