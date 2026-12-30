@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { creditLeft, gigabytes, levelOf, percent, shortWindows, span } from "../format.ts";
-import { machineLoadOf, usageOf } from "../readings.ts";
+import { machineLoadOf, machinesOf, usageOf } from "../readings.ts";
 
-const MACHINE = `host=awow
+const MACHINE = `host=box-a
 ncpu=4
 memtotal=8000000000
 memused=2000000000
@@ -15,7 +15,7 @@ cpu=12.5
 describe("a machine's answer", () => {
 	it("becomes its load", () => {
 		assert.deepEqual(machineLoadOf(MACHINE), {
-			host: "awow",
+			host: "box-a",
 			cores: 4,
 			cpu: 12.5,
 			memoryUsed: 2_000_000_000,
@@ -28,6 +28,23 @@ describe("a machine's answer", () => {
 	it("is refused with a number missing or empty, never shown as zero", () => {
 		assert.throws(() => machineLoadOf(MACHINE.replace("cpu=12.5", "")), /no cpu/);
 		assert.throws(() => machineLoadOf(MACHINE.replace("cpu=12.5", "cpu=")), /no cpu/);
+	});
+});
+
+describe("the machines of the footer", () => {
+	it("puts this machine first, then what the config names, once each", () => {
+		assert.deepEqual(machinesOf(JSON.stringify({ machines: ["box-a", "local", "box-a", "box-b"] })), [
+			"local",
+			"box-a",
+			"box-b",
+		]);
+	});
+
+	it("is this machine alone without a config, and refuses a config that is not JSON", () => {
+		assert.deepEqual(machinesOf(""), ["local"]);
+		assert.deepEqual(machinesOf("{}"), ["local"]);
+		assert.deepEqual(machinesOf(JSON.stringify({ machines: [null, 7, ""] })), ["local"]);
+		assert.throws(() => machinesOf("{"), /status-bar\.json is not valid JSON/);
 	});
 });
 

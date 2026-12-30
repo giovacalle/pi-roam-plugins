@@ -6,6 +6,12 @@
 		"pi-roam-plugin"
 	],
 	"license": "MIT",
+	"author": "giovacalle",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/giovacalle/pi-roam-plugins.git",
+		"directory": "chat-tab"
+	},
 	"type": "module",
 	"engines": {
 		"node": ">=26.15.1"

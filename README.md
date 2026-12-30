@@ -12,3 +12,8 @@ Personal plugins for Pi Roam, one per folder. Install one with `pi-roam plugin i
 
 One plugin per feature, so each can be turned off alone (`pi-roam plugin off <name>`). Together only when they replace the
 same part of the page: Pi Roam keeps one replacement per part.
+
+Machine names, paths and other local settings stay out of the repository: each plugin reads them from the machine
+(for example `~/.config/pi/status-bar.json`).
+
+MIT licensed (see `LICENSE`).

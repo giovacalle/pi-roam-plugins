@@ -6,7 +6,7 @@ terminals, its list, New and the footer, in a panel under the chat.
 - Open it with the button at the title bar's end or Cmd+Option+T. Drag its top edge to resize it, up to what leaves the
   chat room.
 - It is the Terminals pane itself (the `pi.terminals.pane` side entry), looked up in `SessionParts` and drawn in the
-  panel's frame, so terminals run where the session works, over SSH on `awow` too.
+  panel's frame, so terminals run where the session works, over SSH on a remote host too.
 - Closing the panel hides it and ends nothing: the pane stays mounted, hidden (as Pi Roam's own pane grid keeps it),
   so its view stays attached and a command typed just before closing is not lost. The terminal keeps running on its
   machine's daemon, and opening the panel again shows it as it is. The terminal shown is kept per session.
