@@ -317,13 +317,14 @@ export class AntigravityOperations {
 			try {
 				await connection.prompt({ sessionId, prompt: [{ type: "text", text: "Reply with OK." }] }, signal);
 			} catch (error) {
-				const detail = errorMessage(error);
-				// A good key out of quota (or a transient failure) is not a refused key: let it through or rethrow as is.
-				if (error instanceof AntigravityAcpError && error.code === "quota") {
-					// The key authenticated; the account or model is out of quota right now.
-				} else if ((error instanceof AntigravityAcpError && error.code === "auth") || apiKeyRefused(detail)) {
-					throw new AntigravityAcpError("auth", `Antigravity refused this Gemini API key: ${detail}`);
-				} else {
+				// A good key out of quota is fine; a transient failure keeps its own error, never "refused this key".
+				const quota = error instanceof AntigravityAcpError && error.code === "quota";
+				if (!quota) {
+					const detail = errorMessage(error);
+					const refused =
+						error instanceof AntigravityAcpError &&
+						(error.code === "auth" || (error.code === "protocol" && apiKeyRefused(detail)));
+					if (refused) throw new AntigravityAcpError("auth", `Antigravity refused this Gemini API key: ${detail}`);
 					throw error;
 				}
 			}

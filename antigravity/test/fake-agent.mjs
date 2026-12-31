@@ -406,6 +406,10 @@ for await (const line of rl) {
 					: params.prompt.some((block) => block.type === "text" && /(?:\s|^)\/plan(?:\s|$)/u.test(block.text))
 						? "plan"
 						: undefined;
+		if (scenario === "probe-error") {
+			send({ jsonrpc: "2.0", id, error: { code: -32603, message: "Internal error: boom" } });
+			continue;
+		}
 		if (scenario === "invalid-api-key") {
 			send({
 				jsonrpc: "2.0",

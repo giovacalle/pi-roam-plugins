@@ -388,6 +388,17 @@ describe("signing in", () => {
 		assert.match(JSON.stringify(ended?.failure), /refused this Gemini API key/u);
 	});
 
+	it("keeps a probe failure that is not a refused key as it is", async () => {
+		box.useScenario("probe-error");
+		const server = await start();
+		const maker = await owner(server, context);
+		const { ended } = await signIn(server, maker, "api_key", () => "good-key");
+		assert.equal(ended?.status, "ended");
+		const failure = JSON.stringify(ended?.failure);
+		assert.match(failure, /boom/u);
+		assert.doesNotMatch(failure, /refused this Gemini API key/u);
+	});
+
 	it("accepts a Gemini API key whose probe is only out of quota", async () => {
 		box.useScenario("resource-exhausted");
 		const server = await start();
