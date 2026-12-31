@@ -219,6 +219,62 @@ class ParseAgyUsageTests(unittest.TestCase):
             usage.parse_agy_usage("### Account\nNothing here\n")
 
 
+class AgyEnvTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = tmp.name
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("PI_ROAM_ANTIGRAVITY_DATA_DIR", "XDG_DATA_HOME", "GEMINI_HOME", "AGY_ACP_FORCE_FILE_STORAGE")}
+        for patch in (mock.patch.object(usage, "HOME", self.home), mock.patch.dict(os.environ, env, clear=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def sign_in(self, data_dir):
+        folder = os.path.join(data_dir, "gemini", "antigravity-acp")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "acp_token.json"), "w") as f:
+            f.write("{}")
+
+    def test_uses_the_roam_plugins_login_without_asking_the_keychain(self):
+        for platform, xdg, folder in (
+            ("darwin", None, "Library/Application Support/pi-roam-antigravity"),
+            ("linux", None, ".local/share/pi-roam-antigravity"),
+            ("linux", "xdg", "xdg/pi-roam-antigravity"),
+        ):
+            with self.subTest(platform=platform, xdg=xdg):
+                data_dir = os.path.join(self.home, folder)
+                self.sign_in(data_dir)
+                extra = {"XDG_DATA_HOME": os.path.join(self.home, xdg)} if xdg else {}
+                with (
+                    mock.patch.object(sys, "platform", platform),
+                    mock.patch.dict(os.environ, extra),
+                    mock.patch.object(usage.subprocess, "run", side_effect=AssertionError("keychain asked")),
+                ):
+                    env = usage.agy_env()
+                self.assertEqual(env["GEMINI_HOME"], os.path.join(data_dir, "gemini"))
+                self.assertEqual(env["AGY_ACP_FORCE_FILE_STORAGE"], "1")
+
+    def test_follows_the_plugins_data_dir_override(self):
+        self.sign_in(os.path.join(self.home, "elsewhere"))
+        with (
+            mock.patch.object(sys, "platform", "darwin"),
+            mock.patch.dict(os.environ, {"PI_ROAM_ANTIGRAVITY_DATA_DIR": os.path.join(self.home, "elsewhere")}),
+        ):
+            self.assertEqual(usage.agy_env()["GEMINI_HOME"], os.path.join(self.home, "elsewhere", "gemini"))
+
+    def test_without_a_roam_login_keeps_the_servers_own_login(self):
+        for code, forced in ((0, None), (44, "1")):
+            with (
+                self.subTest(code=code),
+                mock.patch.object(sys, "platform", "darwin"),
+                mock.patch.object(usage.subprocess, "run", return_value=mock.Mock(returncode=code)),
+            ):
+                env = usage.agy_env()
+                self.assertNotIn("GEMINI_HOME", env)
+                self.assertEqual(env.get("AGY_ACP_FORCE_FILE_STORAGE"), forced)
+
+
 class MissingCredentialsCacheTests(unittest.TestCase):
     def _sample_cache(self, at):
         return {
