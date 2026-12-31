@@ -35,7 +35,7 @@ export type AntigravityConnectionFactory = (options: AntigravityConnectionOption
 
 export interface ManualGoogleLoginInteraction {
 	showAuthorizationUrl: (url: string, instructions: string) => void;
-	promptForCallback: (signal: AbortSignal, redirectUrl?: string) => Promise<string>;
+	promptForCallback: (signal: AbortSignal, redirectUrl: string) => Promise<string>;
 	/** Always use the loopback OAuth relay instead of gating on `shouldUseHeadlessOAuth()`. */
 	alwaysRelay?: boolean;
 }
@@ -292,6 +292,7 @@ export class AntigravityOperations {
 		let reply = "";
 		const connection = this.createConnection({
 			cwd,
+			promptIdleTimeoutMs: QUOTA_TIMEOUT_MS,
 			handlers: {
 				onUpdate: ({ sessionId: id, update }) => {
 					if (
@@ -316,7 +317,15 @@ export class AntigravityOperations {
 			try {
 				await connection.prompt({ sessionId, prompt: [{ type: "text", text: "Reply with OK." }] }, signal);
 			} catch (error) {
-				throw new AntigravityAcpError("auth", `Antigravity refused this Gemini API key: ${errorMessage(error)}`);
+				const detail = errorMessage(error);
+				// A good key out of quota (or a transient failure) is not a refused key: let it through or rethrow as is.
+				if (error instanceof AntigravityAcpError && error.code === "quota") {
+					// The key authenticated; the account or model is out of quota right now.
+				} else if ((error instanceof AntigravityAcpError && error.code === "auth") || apiKeyRefused(detail)) {
+					throw new AntigravityAcpError("auth", `Antigravity refused this Gemini API key: ${detail}`);
+				} else {
+					throw error;
+				}
 			}
 			if (apiKeyRefused(reply)) {
 				throw new AntigravityAcpError(
@@ -468,16 +477,16 @@ export async function authenticateForCredential(
 	await connection.authenticate({ methodId: method.id, _meta: { "api-key": apiKey } }, signal);
 }
 
-// agy keeps no index and offers no delete RPC, so a throwaway session's files are removed directly,
-// but only once its process is gone: close() can give up on a process that ignored SIGKILL.
 /** Google's reply when a Gemini API key is not accepted (the server answers with this text, not an error). */
 const API_KEY_REFUSAL =
-	/(?:api key not valid|api key is invalid|invalid api key|api_key_invalid|api key expired|permission_denied|unauthenticated)/iu;
+	/(?:api key not valid|api key is invalid|invalid api key|api_key_invalid|api key expired|pass a valid api key|api key was reported as leaked|permission_denied|unauthenticated)/iu;
 
 function apiKeyRefused(text: string): boolean {
 	return API_KEY_REFUSAL.test(text);
 }
 
+// agy keeps no index and offers no delete RPC, so a throwaway session's files are removed directly,
+// but only once its process is gone: close() can give up on a process that ignored SIGKILL.
 export function forgetThrowawaySession(
 	connection: AntigravityAcpConnection,
 	sessionId: string | undefined,

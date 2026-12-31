@@ -388,6 +388,16 @@ describe("signing in", () => {
 		assert.match(JSON.stringify(ended?.failure), /refused this Gemini API key/u);
 	});
 
+	it("accepts a Gemini API key whose probe is only out of quota", async () => {
+		box.useScenario("resource-exhausted");
+		const server = await start();
+		const maker = await owner(server, context);
+		const { attempt, ended } = await signIn(server, maker, "api_key", () => "good-key");
+		assert.equal(ended?.status, "done", JSON.stringify(ended));
+		const provider = await make(server, maker, attempt);
+		assert.deepEqual((await authorized(server, provider)).auth, { apiKey: "good-key" });
+	});
+
 	it("shows Google's link, writes the token only when adopted by the owner, and stores only the marker in Secrets", async () => {
 		box.useScenario("headless-auth");
 		const server = await start();
@@ -399,6 +409,11 @@ describe("signing in", () => {
 				"the link is an auth_url notice, so the form offers the paste field",
 			);
 			const link = new URL(/https:\/\/accounts\.google\.com[^"]+/u.exec(told)![0]);
+			assert.equal(
+				prompt.returnTo,
+				link.searchParams.get("redirect_uri"),
+				"the paste field is bound to the return address",
+			);
 			const callback = new URL(link.searchParams.get("redirect_uri")!);
 			callback.searchParams.set("state", link.searchParams.get("state")!);
 			callback.searchParams.set("code", "pasted-code");

@@ -91,8 +91,7 @@ const DISCOVERY_TTL_MS = 24 * 60 * 60 * 1000;
 const FOLLOWED_VARIABLES: string[] = ["GEMINI_API_KEY"];
 
 const OAUTH_STARTING_TEXT = "Starting Antigravity Google login…";
-const OAUTH_CALLBACK_PROMPT = "Paste the final localhost callback URL (or authorization code):";
-const OAUTH_CALLBACK_PLACEHOLDER = "http://127.0.0.1:PORT/?state=…&code=…";
+const OAUTH_CALLBACK_PROMPT = "Paste the final localhost callback URL:";
 const API_KEY_PROMPT = "Gemini API key";
 const API_KEY_PLACEHOLDER = "AIza…";
 const API_KEY_VERIFYING_TEXT = "Verifying Gemini API key…";
@@ -1033,7 +1032,7 @@ function antigravitySignInFlow(operations: AntigravityOperations): CredentialFlo
 								interaction.prompt({
 									type: "manual_code",
 									message: OAUTH_CALLBACK_PROMPT,
-									placeholder: redirectUrl ?? OAUTH_CALLBACK_PLACEHOLDER,
+									placeholder: redirectUrl,
 									signal,
 								}),
 						},
