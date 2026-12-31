@@ -4,10 +4,11 @@ Personal plugins for [Pi Roam](https://pi.dev), one per folder, built and tested
 
 Install one with `pi-roam plugin install --yes <folder>`, or list the folder as a source in `~/.config/pi/server/default/pi.json`
 and run `pi-roam apply`. A plugin with npm dependencies keeps them in its own folder: run `npm ci --omit=dev --omit=peer`
-there first (`text-editor` is the only one today).
+there first (`text-editor` and `antigravity`).
 
 - [`layout`](layout/README.md): desktop look after Herdr (title strip, session sidebar, pane frames) and its keys. A session with an unanswered `ask_user` question is yellow, "Needs you".
 - [`alerts`](alerts/README.md): a macOS banner and sound when a session asks you a question.
+- [`antigravity`](antigravity/README.md): Google Antigravity's models in Pi, with a Google account or a Gemini API key.
 - [`bottom-terminals`](bottom-terminals/README.md): a terminal panel at the bottom of a session, over Pi Roam's own terminals.
 - [`chat-tab`](chat-tab/README.md): the chat's tab says `folder/name` over `machine - branch`, after Herdr, in place of "Chat".
 - [`status-bar`](status-bar/README.md): a footer with machine load and plan usage, and a Settings button.
@@ -23,6 +24,7 @@ same part of the page: Pi Roam keeps one replacement per part.
 | --- | --- | --- | --- |
 | [`layout`](layout/README.md) | `TitleBarView`, `RailView`, `RailFootView`, `PaneLayout`, `StartComposer`, `Hero`, `ShowAround` | the published `/v1/web/*` tokens and `RequestInbox` for "Needs you"; Pi Roam's sidebar markup and a copy of `plugins/coding/start-composer.tsx` for the start screen | — |
 | [`alerts`](alerts/README.md) | nothing drawn: an Inbox watcher and a server facet | `RequestInbox`, `admitOwner` | macOS (`osascript`) |
+| [`antigravity`](antigravity/README.md) | a model provider: its server, worker and settings page | `ModelProvider`, `CredentialFlows`, `Secrets`, `ModelProviderCode`; Google's `agy-acp-server` over ACP | npm packages; a Google account or a Gemini API key |
 | [`status-bar`](status-bar/README.md) | a footer (`pageHold`), the Settings button and the `Readings` server facet | `ModelProvider.authorize`, Pi Roam's coding-app markup for the footer's place; SSH aliases from `~/.ssh/config` and Claude Code's keychain when there | `python3` for plan usage |
 | [`chat-tab`](chat-tab/README.md) | the chat tab's title, in the DOM | `data-pane-tab="transcript"`: Pi Roam's markup, not a published token | — |
 | [`bottom-terminals`](bottom-terminals/README.md) | a panel under the chat | `pi.terminals.pane` in `SessionParts`, the session frame's markup; the built-in `pi.terminals` stays on | — |
@@ -39,6 +41,8 @@ structure Pi Roam does not publish, so check them after an upgrade; the rest use
   (the table above says which) have to be checked after an upgrade; their READMEs say why.
 - **`python3`** for `status-bar`'s plan usage (`usage.py`, standard library only); Claude Code's keychain entry or
   `~/.claude/.credentials.json` for Claude's numbers, and the agy ACP binary for Antigravity's.
+- **A Google account or a Gemini API key** for `antigravity`, which downloads Google's `agy-acp-server` (about 100 MB) on
+  first use. Its native tools run without asking: read its README first.
 - **macOS** for `alerts` (its banner is `osascript`); `status-bar` uses macOS's keychain and `security` there and
   files elsewhere.
 - **Node and npm** only for development, not at runtime.
