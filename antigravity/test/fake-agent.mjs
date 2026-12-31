@@ -406,6 +406,21 @@ for await (const line of rl) {
 					: params.prompt.some((block) => block.type === "text" && /(?:\s|^)\/plan(?:\s|$)/u.test(block.text))
 						? "plan"
 						: undefined;
+		if (scenario === "invalid-api-key") {
+			send({
+				jsonrpc: "2.0",
+				method: "session/update",
+				params: {
+					sessionId: params.sessionId,
+					update: {
+						sessionUpdate: "agent_message_chunk",
+						content: { type: "text", text: "API key not valid. Please pass a valid API key." },
+					},
+				},
+			});
+			send({ jsonrpc: "2.0", id, result: { stopReason: "end_turn" } });
+			continue;
+		}
 		if (slash) {
 			const reply =
 				slash !== "usage"

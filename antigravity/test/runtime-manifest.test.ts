@@ -256,7 +256,7 @@ describe("runtime updates", () => {
 	it("saves only the version, and ignores a file of an older format", async () => {
 		withoutRuntime(release("1.0.0"));
 		await checkAntigravityAcpUpdate(true);
-		const file = path.join(box.dir, "runtime-root", `official-registry-${platformKey()}.json`);
+		const file = path.join(box.dir, "runtime-root", `pi-roam-antigravity-official-registry-${platformKey()}.json`);
 		assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { version: UNAPPROVED });
 		fs.writeFileSync(file, JSON.stringify({ checkedAt: Date.now(), version: UNAPPROVED }));
 		assert.equal((await checkAntigravityAcpUpdate()).approvalPending, false);

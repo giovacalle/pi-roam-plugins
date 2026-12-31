@@ -368,8 +368,24 @@ describe("signing in", () => {
 			box.log().some(({ method }) => method === "authenticate"),
 			"agy checked the key",
 		);
+		assert.ok(
+			box
+				.log()
+				.filter(({ method }) => method === "session/prompt")
+				.some((entry) => JSON.stringify(entry.prompt ?? "").includes("Reply with OK.")),
+			"a tiny request tells a good key from a refused one",
+		);
 		const provider = await make(server, maker, attempt);
 		assert.deepEqual((await authorized(server, provider)).auth, { apiKey: "typed-key" });
+	});
+
+	it("refuses a Gemini API key the server does not accept", async () => {
+		box.useScenario("invalid-api-key");
+		const server = await start();
+		const maker = await owner(server, context);
+		const { ended } = await signIn(server, maker, "api_key", () => "banana");
+		assert.equal(ended?.status, "ended");
+		assert.match(JSON.stringify(ended?.failure), /refused this Gemini API key/u);
 	});
 
 	it("shows Google's link, writes the token only when adopted by the owner, and stores only the marker in Secrets", async () => {
@@ -378,6 +394,10 @@ describe("signing in", () => {
 		const maker = await owner(server, context);
 		const { attempt, ended } = await signIn(server, maker, "oauth", (prompt, told) => {
 			assert.equal(prompt.type, "manual_code");
+			assert.ok(
+				(JSON.parse(told) as Array<{ type: string }>).some((notice) => notice.type === "auth_url"),
+				"the link is an auth_url notice, so the form offers the paste field",
+			);
 			const link = new URL(/https:\/\/accounts\.google\.com[^"]+/u.exec(told)![0]);
 			const callback = new URL(link.searchParams.get("redirect_uri")!);
 			callback.searchParams.set("state", link.searchParams.get("state")!);

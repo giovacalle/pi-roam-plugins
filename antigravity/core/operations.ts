@@ -11,7 +11,7 @@ import {
 } from "./acp/antigravity.ts";
 import { AntigravityAcpConnection, type AntigravityConnectionOptions } from "./acp/connection.ts";
 import { fileBackedAcpEnvironment, providerAcpDirectory, providerAcpEnvironment } from "./acp/credential-storage.ts";
-import { AntigravityAcpError, abortError } from "./acp/errors.ts";
+import { AntigravityAcpError, abortError, errorMessage } from "./acp/errors.ts";
 import { HeadlessOAuthRelay, shouldUseHeadlessOAuth } from "./acp/headless-oauth.ts";
 import { NATIVE_AUTH_GUIDANCE, resolveNativeAgy } from "./acp/native-cli.ts";
 import { type AcpModelInfo, sessionModels } from "./acp/session-state.ts";
@@ -35,7 +35,7 @@ export type AntigravityConnectionFactory = (options: AntigravityConnectionOption
 
 export interface ManualGoogleLoginInteraction {
 	showAuthorizationUrl: (url: string, instructions: string) => void;
-	promptForCallback: (signal: AbortSignal) => Promise<string>;
+	promptForCallback: (signal: AbortSignal, redirectUrl?: string) => Promise<string>;
 	/** Always use the loopback OAuth relay instead of gating on `shouldUseHeadlessOAuth()`. */
 	alwaysRelay?: boolean;
 }
@@ -244,13 +244,13 @@ export class AntigravityOperations {
 				const captured = await raceAuthentication(relay.waitForAuthorization(signal), authentication);
 				if (!captured.authenticated) {
 					const instructions =
-						"Open this URL in a browser on your local machine. After Google redirects to localhost, the page may fail to load; copy the complete localhost URL from the browser address bar and paste it below.";
+						"Open this URL in a browser. After Google redirects to 127.0.0.1, the page may fail to load; copy the complete 127.0.0.1 address from the browser's address bar and paste it in the field.";
 					manualInteraction.showAuthorizationUrl(captured.value.url, instructions);
 					const promptController = new AbortController();
 					let entered: Awaited<ReturnType<typeof raceAuthentication<string>>>;
 					try {
 						entered = await raceAuthentication(
-							manualInteraction.promptForCallback(promptController.signal),
+							manualInteraction.promptForCallback(promptController.signal, captured.value.redirectUrl.href),
 							authentication,
 						);
 					} catch (error) {
@@ -288,16 +288,45 @@ export class AntigravityOperations {
 		if (this.ensureAgent) await this.ensureRuntime(onProgress);
 		this.assertEpoch(epoch);
 		const cwd = utilityCwd(this.configuredDataDir);
-		const connection = this.createConnection({ cwd });
+		let sessionId: string | undefined;
+		let reply = "";
+		const connection = this.createConnection({
+			cwd,
+			handlers: {
+				onUpdate: ({ sessionId: id, update }) => {
+					if (
+						id === sessionId &&
+						update.sessionUpdate === "agent_message_chunk" &&
+						update.content.type === "text"
+					) {
+						reply += update.content.text;
+					}
+				},
+			},
+		});
 		try {
 			const initialize = await connection.initialize(signal);
 			this.assertEpoch(epoch);
 			await authenticateForCredential(connection, initialize, apiKey, signal);
 			this.assertEpoch(epoch);
-			await connection.newSession(cwd, signal);
+			sessionId = (await connection.newSession(cwd, signal)).sessionId;
 			this.assertEpoch(epoch);
+			// The server accepts any key at authenticate and session/new; only a prompt tells a bad key apart.
+			// One tiny request checks the key: a valid one answers, a refused one says so in the reply.
+			try {
+				await connection.prompt({ sessionId, prompt: [{ type: "text", text: "Reply with OK." }] }, signal);
+			} catch (error) {
+				throw new AntigravityAcpError("auth", `Antigravity refused this Gemini API key: ${errorMessage(error)}`);
+			}
+			if (apiKeyRefused(reply)) {
+				throw new AntigravityAcpError(
+					"auth",
+					`Antigravity refused this Gemini API key: ${reply.trim().slice(0, 300)}`,
+				);
+			}
 		} finally {
 			await connection.close();
+			forgetThrowawaySession(connection, sessionId, this.configuredDataDir);
 		}
 	}
 
@@ -441,6 +470,14 @@ export async function authenticateForCredential(
 
 // agy keeps no index and offers no delete RPC, so a throwaway session's files are removed directly,
 // but only once its process is gone: close() can give up on a process that ignored SIGKILL.
+/** Google's reply when a Gemini API key is not accepted (the server answers with this text, not an error). */
+const API_KEY_REFUSAL =
+	/(?:api key not valid|api key is invalid|invalid api key|api_key_invalid|api key expired|permission_denied|unauthenticated)/iu;
+
+function apiKeyRefused(text: string): boolean {
+	return API_KEY_REFUSAL.test(text);
+}
+
 export function forgetThrowawaySession(
 	connection: AntigravityAcpConnection,
 	sessionId: string | undefined,

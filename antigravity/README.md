@@ -15,10 +15,11 @@ This plugin is a port of `pi-antigravity-acp-provider` (a fork of `zacbemis/pi-a
   release when the answer arrives. Approved updates install by themselves in the background; the settings show the version, with buttons
   to check and to update.
 - **Sign-in**: only an owner of the Pi can sign in.
-  - Google: the page shows a link. Open it, finish, and paste back the `127.0.0.1` address the browser ends on (that page
-    may fail to load; the address is what counts).
-  - Gemini API key: checked with the server, then kept in `pi.secrets`. Without a stored sign-in, a request uses
-    `GEMINI_API_KEY` from the shell environment.
+  - Google: the page shows a link. On the machine's own browser it comes back by itself; from another browser (or under
+    "Doesn't work?") paste the `127.0.0.1` address the browser ends on (that page may fail to load; the address is what
+    counts).
+  - Gemini API key: checked with a one-word request to the server, then kept in `pi.secrets`. Without a stored sign-in, a
+    request uses `GEMINI_API_KEY` from the shell environment.
 - **Models**: asked from the server and kept for 24 hours; "Refresh" asks at once. The effort variants of a model are one
   entry with thinking levels. A listed model may still need a plan the account does not have.
 - **Requests**: each session's worker talks to the server over ACP, in the session's folder, with text and images. Pi's
