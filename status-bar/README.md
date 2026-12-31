@@ -14,7 +14,8 @@ A footer under the coding app's centre, after the one of Herdr's Pilot, and a Se
   (`${XDG_CACHE_HOME:-~/.cache}/pi-roam-status-bar/usage.json` elsewhere). OpenRouter and ChatGPT credentials come
   directly from Pi Roam's own signed-in providers on this Pi (handed to `usage.py` on stdin, never via config files or
   environment variables); Claude uses Claude Code's keychain (`~/.claude/.credentials.json` on Linux) and Antigravity
-  uses the agy ACP binary (`$AGY_ACP_BIN`, defaulting to `~/.local/opt/agy-acp/current/agy_acp_server.par`).
+  uses the agy ACP binary (`$AGY_ACP_BIN`, defaulting to `~/.local/opt/agy-acp/current/agy_acp_server.par`), with the
+  Google login of the `antigravity` plugin when there is one, else the server's own (keychain or `~/.gemini`).
   `~/.config/pi/status-bar.json` holds the machines and nothing else.
 - Needs `python3` (standard library only). macOS brings the keychain and `security` for Claude Code's login; on Linux
   the script reads `~/.claude/.credentials.json`.

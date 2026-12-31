@@ -18,7 +18,8 @@ does it (its OAuth client, under its refresh locks) and written back where Claud
 it, so readings stay live while Claude Code goes unused.
 antigravity: a short-lived agy ACP server ($AGY_ACP_BIN, defaulting to
 ~/.local/opt/agy-acp/current/agy_acp_server.par) answering its own `/usage` command, which
-spends no quota. Takes ~10 s.
+spends no quota. Takes ~10 s. It signs in with the Google login of Pi Roam's `antigravity`
+plugin when there is one, else with the server's own (keychain or ~/.gemini).
 openrouter: GET openrouter.ai/api/v1/credits and /api/v1/key with the API key from Pi Roam's
 signed-in OpenRouter provider, handed over as JSON on stdin by the plugin's server facet
 (`{"openrouter": {"key": "..."}}`). A balance, not a plan: credits are lifetime top-ups
@@ -361,8 +362,25 @@ def parse_agy_usage(text):
     return windows
 
 
+def roam_gemini_home():
+    """Where the `antigravity` plugin of Pi Roam keeps its Google login (its core/paths.ts)."""
+    data_dir = os.environ.get("PI_ROAM_ANTIGRAVITY_DATA_DIR", "").strip()
+    if not data_dir:
+        if sys.platform == "darwin":
+            base = os.path.join(HOME, "Library", "Application Support")
+        else:
+            base = os.environ.get("XDG_DATA_HOME", "").strip() or os.path.join(HOME, ".local", "share")
+        data_dir = os.path.join(base, "pi-roam-antigravity")
+    return os.path.join(os.path.abspath(os.path.expanduser(data_dir)), "gemini")
+
+
 def agy_env():
     env = dict(os.environ)
+    roam_home = roam_gemini_home()
+    if os.path.isfile(os.path.join(roam_home, "antigravity-acp", "acp_token.json")):
+        # The keychain entry does not follow GEMINI_HOME: force the file store.
+        env.update(GEMINI_HOME=roam_home, AGY_ACP_FORCE_FILE_STORAGE="1")
+        return env
     if sys.platform == "darwin":
         # The server only finds credentials in the keychain when its entry exists; otherwise force
         # its file store.
