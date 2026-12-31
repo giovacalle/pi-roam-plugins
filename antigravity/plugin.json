@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pi-roam-antigravity",
+	"version": "0.1.0",
+	"title": "Antigravity",
+	"description": "Google Antigravity ACP model provider: sign in with Google or a Gemini API key, discover models, stream with bridged tools, and inspect quota.",
+	"icon": "auto_awesome",
+	"requires": ["pi.providers", "pi.auth", "pi.secrets", "pi.shell-env"]
+}
