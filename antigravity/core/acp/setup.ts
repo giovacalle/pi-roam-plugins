@@ -570,7 +570,8 @@ function cacheOfficialVersion(key: string, version: string): void {
 }
 
 function officialCachePath(key: string): string {
-	return path.join(runtimeRoot(), `official-registry-${key}.json`);
+	// A name of this plugin's own: the CLI provider keeps its own registry cache beside it in a different format.
+	return path.join(runtimeRoot(), `pi-roam-antigravity-official-registry-${key}.json`);
 }
 
 async function withInstallLock<T>(root: string, operation: () => Promise<T>): Promise<T> {

@@ -368,8 +368,45 @@ describe("signing in", () => {
 			box.log().some(({ method }) => method === "authenticate"),
 			"agy checked the key",
 		);
+		assert.ok(
+			box
+				.log()
+				.filter(({ method }) => method === "session/prompt")
+				.some((entry) => JSON.stringify(entry.prompt ?? "").includes("Reply with OK.")),
+			"a tiny request tells a good key from a refused one",
+		);
 		const provider = await make(server, maker, attempt);
 		assert.deepEqual((await authorized(server, provider)).auth, { apiKey: "typed-key" });
+	});
+
+	it("refuses a Gemini API key the server does not accept", async () => {
+		box.useScenario("invalid-api-key");
+		const server = await start();
+		const maker = await owner(server, context);
+		const { ended } = await signIn(server, maker, "api_key", () => "banana");
+		assert.equal(ended?.status, "ended");
+		assert.match(JSON.stringify(ended?.failure), /refused this Gemini API key/u);
+	});
+
+	it("keeps a probe failure that is not a refused key as it is", async () => {
+		box.useScenario("probe-error");
+		const server = await start();
+		const maker = await owner(server, context);
+		const { ended } = await signIn(server, maker, "api_key", () => "good-key");
+		assert.equal(ended?.status, "ended");
+		const failure = JSON.stringify(ended?.failure);
+		assert.match(failure, /boom/u);
+		assert.doesNotMatch(failure, /refused this Gemini API key/u);
+	});
+
+	it("accepts a Gemini API key whose probe is only out of quota", async () => {
+		box.useScenario("resource-exhausted");
+		const server = await start();
+		const maker = await owner(server, context);
+		const { attempt, ended } = await signIn(server, maker, "api_key", () => "good-key");
+		assert.equal(ended?.status, "done", JSON.stringify(ended));
+		const provider = await make(server, maker, attempt);
+		assert.deepEqual((await authorized(server, provider)).auth, { apiKey: "good-key" });
 	});
 
 	it("shows Google's link, writes the token only when adopted by the owner, and stores only the marker in Secrets", async () => {
@@ -378,7 +415,16 @@ describe("signing in", () => {
 		const maker = await owner(server, context);
 		const { attempt, ended } = await signIn(server, maker, "oauth", (prompt, told) => {
 			assert.equal(prompt.type, "manual_code");
+			assert.ok(
+				(JSON.parse(told) as Array<{ type: string }>).some((notice) => notice.type === "auth_url"),
+				"the link is an auth_url notice, so the form offers the paste field",
+			);
 			const link = new URL(/https:\/\/accounts\.google\.com[^"]+/u.exec(told)![0]);
+			assert.equal(
+				prompt.returnTo,
+				link.searchParams.get("redirect_uri"),
+				"the paste field is bound to the return address",
+			);
 			const callback = new URL(link.searchParams.get("redirect_uri")!);
 			callback.searchParams.set("state", link.searchParams.get("state")!);
 			callback.searchParams.set("code", "pasted-code");
