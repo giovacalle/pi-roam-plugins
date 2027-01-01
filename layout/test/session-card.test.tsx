@@ -103,9 +103,10 @@ describe("a session card's right-click menu", () => {
 	});
 
 	it("offers Restore and Delete… on an archived one", async () => {
-		const { openMenu, items } = await cardPage({ live: false });
+		const { page, openMenu, items } = await cardPage({ live: false });
 		await openMenu();
 		assert.deepEqual(items(), ["Restore", "Delete…"]);
+		assert.equal(page.screen.queryByRole("button", { name: /^Delete/, hidden: true }), null, "only in the menu");
 	});
 
 	it("isn't there for who may not move the session", async () => {
@@ -131,7 +132,7 @@ describe("a session card's right-click menu", () => {
 		// The Away tab reads nothing of the model but its root.
 		page.render(<SessionTabs model={{ root: page.team } as RailModel} />);
 		await page.user.click(await page.screen.findByRole("button", { name: /^Away/ }));
-		await page.screen.findByRole("button", { name: "Delete Trip" });
+		await page.screen.findByRole("button", { name: "Restore Trip" });
 		await page.user.click(page.screen.getByText("Trip"), "right");
 		await page.user.click(await page.screen.findByRole("menuitem", { name: "Delete…" }));
 		await page.screen.findByRole("dialog");

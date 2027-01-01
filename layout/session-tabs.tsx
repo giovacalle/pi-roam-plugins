@@ -347,8 +347,8 @@ function AwayItem({
 
 /**
  * One session's card, after Herdr's: always three lines high, so nothing moves between cards. Name and status; project
- * or folder, and time; what it does now (or why it failed), remote machine, git branch and subagents. Its labelled Archive or Restore button takes the
- * time's place on hover. A right click offers the same, and Delete… for a live session too.
+ * or folder, and time; what it does now (or why it failed), remote machine, git branch and subagents. Its labelled
+ * Archive or Restore button takes the time's place on hover. A right click offers the same, and Delete….
  */
 export function SessionCard({
 	session,
@@ -423,17 +423,6 @@ export function SessionCard({
 			)}
 			{move === undefined ? null : (
 				<div className={styles.sessionActions}>
-					{archive ? null : (
-						<button
-							aria-label={`Delete ${name}`}
-							className={`${styles.sessionMove} ${styles.sessionDelete}`}
-							onClick={askDelete}
-							title="Delete for good"
-							type="button"
-						>
-							<DeleteIcon />
-						</button>
-					)}
 					<button
 						aria-label={`${label} ${name}`}
 						className={styles.sessionMove}

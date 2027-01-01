@@ -547,15 +547,6 @@ html[data-roam-layout="spaces"] [data-composer] [data-composer-field] {
 	border-color: var(--pilot-accent);
 }
 
-.sessionDelete {
-	padding: 0 4px;
-}
-
-.sessionDelete:hover {
-	background: var(--pilot-error);
-	border-color: var(--pilot-error);
-}
-
 .menuDanger {
 	color: var(--pilot-error);
 }
@@ -565,11 +556,6 @@ html[data-roam-layout="spaces"] [data-composer] [data-composer-field] {
 .sessionItem:has(.sessionActions :focus-visible) .sessionTime {
 	inline-size: 72px;
 	visibility: hidden;
-}
-
-.sessionItem:has(.sessionDelete):hover .sessionTime,
-.sessionItem:has(.sessionDelete):has(.sessionActions :focus-visible) .sessionTime {
-	inline-size: 102px;
 }
 
 @media (hover: none) {
