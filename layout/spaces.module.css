@@ -556,6 +556,10 @@ html[data-roam-layout="spaces"] [data-composer] [data-composer-field] {
 	border-color: var(--pilot-error);
 }
 
+.menuDanger {
+	color: var(--pilot-error);
+}
+
 /* The time leaves its line to the button, and the place and branch shorten before it. */
 .sessionItem:hover .sessionTime,
 .sessionItem:has(.sessionActions :focus-visible) .sessionTime {

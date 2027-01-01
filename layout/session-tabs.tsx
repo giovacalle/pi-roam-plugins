@@ -18,6 +18,7 @@ import {
 	CallSplitIcon,
 	ComputerIcon,
 	ConfirmSheet,
+	ContextMenu,
 	DeleteIcon,
 	ErrorLine,
 	homePath,
@@ -238,7 +239,8 @@ function LiveItem({
 					data-session-status={status}
 					href={model.linkOf(railRow)}
 					onPointerDown={(event) => {
-						if (event.button === 0) model.press(railRow, preHold);
+						// Ctrl+click is the Mac's right click: it opens the card's menu, not the session.
+						if (event.button === 0 && !event.ctrlKey) model.press(railRow, preHold);
 					}}
 					title={[row.name, detail, facts.folderPath].filter(Boolean).join("\n")}
 				>
@@ -292,9 +294,9 @@ function AwayItem({
 /**
  * One session's card, after Herdr's: always three lines high, so nothing moves between cards. Name and status; project
  * or folder, and time; what it does now (or why it failed), remote machine, git branch and subagents. Its labelled Archive or Restore button takes the
- * time's place on hover.
+ * time's place on hover. A right click offers the same, and Delete… for a live session too.
  */
-function SessionCard({
+export function SessionCard({
 	session,
 	parent,
 	root,
@@ -331,8 +333,16 @@ function SessionCard({
 	const label = archive ? "Archive" : "Restore";
 	const [deleting, setDeleting] = useState(false);
 
-	return (
-		<li className={styles.sessionItem}>
+	const moveSession = () => {
+		if (move === undefined) return;
+		action.run((ctx) => {
+			beforeMove?.();
+			return move.archiveWorkspace({ workspace: session, archived: archive }, ctx);
+		});
+	};
+
+	const card = (
+		<>
 			{children(
 				<>
 					<span className={styles.sessionLine}>
@@ -367,12 +377,7 @@ function SessionCard({
 					<button
 						aria-label={`${label} ${name}`}
 						className={styles.sessionMove}
-						onClick={() =>
-							action.run((ctx) => {
-								beforeMove?.();
-								return move.archiveWorkspace({ workspace: session, archived: archive }, ctx);
-							})
-						}
+						onClick={moveSession}
 						title={archive ? "Move this session to Away" : "Bring this session back to Inbox"}
 						type="button"
 					>
@@ -381,17 +386,48 @@ function SessionCard({
 					</button>
 				</div>
 			)}
-			{deleting && move !== undefined ? (
+			<ErrorLine text={action.error} />
+		</>
+	);
+	if (move === undefined) return <li className={styles.sessionItem}>{card}</li>;
+
+	// The confirm stands beside the menu's trigger, not in it: a right click in it must not open the menu.
+	return (
+		<>
+			<ContextMenu.Root>
+				<ContextMenu.Trigger render={<li className={styles.sessionItem} />}>{card}</ContextMenu.Trigger>
+				<ContextMenu.Portal>
+					<ContextMenu.Positioner>
+						{/* Delete… hands the focus to its confirm; only a menu closed by key gives it back. */}
+						<ContextMenu.Popup finalFocus={(closeType) => !deleting && closeType === "keyboard"}>
+							<ContextMenu.Item icon={archive ? <ArchiveIcon /> : <UnarchiveIcon />} onClick={moveSession}>
+								{label}
+							</ContextMenu.Item>
+							<ContextMenu.Separator />
+							<ContextMenu.Item
+								className={styles.menuDanger}
+								icon={<DeleteIcon />}
+								onClick={() => setDeleting(true)}
+							>
+								Delete…
+							</ContextMenu.Item>
+						</ContextMenu.Popup>
+					</ContextMenu.Positioner>
+				</ContextMenu.Portal>
+			</ContextMenu.Root>
+			{deleting ? (
 				<ConfirmSheet
 					act="Delete"
 					onClose={() => setDeleting(false)}
-					onConfirm={(ctx) => move.removeWorkspace({ workspace: session }, ctx)}
-					text="The session goes with everything in it. This can't be undone."
+					onConfirm={(ctx) => {
+						beforeMove?.();
+						return move.removeWorkspace({ workspace: session }, ctx);
+					}}
+					text={`${status === "working" ? "It is working now, and that work stops. " : ""}The session goes with everything in it. This can't be undone.`}
 					title={`Delete ${name}?`}
 				/>
 			) : null}
-			<ErrorLine text={action.error} />
-		</li>
+		</>
 	);
 }
 

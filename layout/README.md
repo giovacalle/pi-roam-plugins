@@ -19,6 +19,12 @@ Herdr's blocked agents. Pi Roam sets no such attention on a session (`plugins/se
 `needs-you` has no producer), so `waiting-sessions.ts` reads the pending `Question` requests of the Inbox
 (`RequestInbox`, `actionablePage`) and names their sessions. The `alerts` plugin is what tells you when you are away.
 
+## Right click on a card
+
+Archive (Restore under Away) and Delete…, for who may move the session. Delete… asks first, leaves the session if it is
+open, and can't be undone. `npm run test:page` covers it: it needs Node 26 on the `PATH` and a Chromium
+(`CHROMIUM_BIN`, or Playwright's).
+
 ## Away cards
 
 Pi Roam lets nobody read an archived session, so its folder, machine and branch are the ones this browser last saw on
