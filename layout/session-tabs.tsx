@@ -46,6 +46,7 @@ import styles from "./spaces.module.css";
 import { allWaiting, waitingSessions } from "./waiting-sessions.ts";
 
 const INFO = ["info"] as const;
+const NO_READ = [] as const;
 const SCREEN = { screen: CodingApp } as const;
 const TAB_KEY = "pi-roam-layout.rail-tab";
 
@@ -61,6 +62,13 @@ const TAB: Readonly<Record<TabId, { label: string; icon: ComponentType; empty: s
 type SessionRow = SelectionRow<WorkspaceId>;
 /** What a card shows of its session: all of it while live, only where it worked once archived. */
 type CardFacts = KeptFacts & Pick<SessionFacts, "placed"> & Partial<Pick<SessionFacts, "subagents">>;
+/** A session a card asked to delete; `leave` goes off its page where it is open. */
+export type Deleting = {
+	readonly session: WorkspaceId;
+	readonly parent: WorkspaceId;
+	readonly name: string;
+	readonly leave?: (() => void) | undefined;
+};
 type Status = "failed" | "needs-you" | "working" | "waiting" | "unread" | "idle";
 
 const STATUS_LABEL: Readonly<Record<Status, string>> = {
@@ -81,6 +89,8 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 	const live = useSelection(RailSessions, { workspace: model.root, ...SCREEN });
 	const archived = useArchived(model.root, SCREEN);
 	const waiting = useWaitingSessions();
+	// Held here, not by the card: a card goes when its session changes tab, and the confirm must stay.
+	const [deleting, setDeleting] = useState<Deleting>();
 
 	const { inbox, working } = useMemo(
 		() => splitLive(live.kind === "ready" ? live.rows : [], waiting),
@@ -175,12 +185,15 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 									facts={kept[row.workspace]}
 									key={row.workspace}
 									name={row.name}
+									onDelete={setDeleting}
 									parent={row.parent}
 									root={model.root}
 									session={row.workspace}
 								/>
 							))
-						: rows.map((row) => <LiveItem key={row.row} model={model} row={row} waiting={waiting} />)}
+						: rows.map((row) => (
+								<LiveItem key={row.row} model={model} onDelete={setDeleting} row={row} waiting={waiting} />
+							))}
 				</ul>
 			)}
 			{list.kind === "ready" && list.moreAfter ? (
@@ -188,7 +201,42 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 					Show more
 				</button>
 			) : null}
+			{deleting === undefined ? null : (
+				<DeleteConfirm
+					deleting={deleting}
+					onClose={() => setDeleting(undefined)}
+					working={working.some((row) => row.row === deleting.session)}
+				/>
+			)}
 		</section>
+	);
+}
+
+/** The one confirm of a delete: the session goes through its parent's Move. */
+export function DeleteConfirm({
+	deleting: { session, parent, name, leave },
+	working,
+	onClose,
+}: {
+	readonly deleting: Deleting;
+	readonly working: boolean;
+	readonly onClose: () => void;
+}) {
+	const place = useWorkspace(parent, NO_READ);
+	const move = place.kind === "ready" ? place.held.can.move : undefined;
+	if (move === undefined) return null;
+	return (
+		<ConfirmSheet
+			act="Delete"
+			onClose={onClose}
+			onConfirm={async (ctx) => {
+				// Gone first, then left: leaving closes this confirm, which aborts a call still under way.
+				await move.removeWorkspace({ workspace: session }, ctx);
+				leave?.();
+			}}
+			text={`${working ? "It is working now, and that work stops. " : ""}The session goes with everything in it. This can't be undone.`}
+			title={`Delete ${name}?`}
+		/>
 	);
 }
 
@@ -196,10 +244,12 @@ function LiveItem({
 	row,
 	model,
 	waiting,
+	onDelete,
 }: {
 	readonly row: SessionRow;
 	readonly model: RailModel;
 	readonly waiting: ReadonlySet<SessionId>;
+	readonly onDelete: (deleting: Deleting) => void;
 }) {
 	const railRow = useMemo(() => railRowOf(row), [row]);
 	const selected = model.state.useSelected(railRow);
@@ -217,13 +267,14 @@ function LiveItem({
 	return (
 		<SessionCard
 			archive
-			beforeMove={() => {
-				// Leave the session before it goes, so the main area never shows "Not available".
+			leave={() => {
+				// Before an archive, after a delete: the main area never stays on "Not available".
 				if (selected) navigate(homePath([], CodingApp));
 			}}
 			detail={detail}
 			facts={facts}
 			name={row.name}
+			onDelete={onDelete}
 			parent={row.parent}
 			root={model.root}
 			session={row.row}
@@ -258,6 +309,7 @@ function AwayItem({
 	name,
 	archivedAt,
 	facts,
+	onDelete,
 }: {
 	readonly session: WorkspaceId;
 	readonly parent: WorkspaceId;
@@ -266,12 +318,14 @@ function AwayItem({
 	readonly archivedAt: EpochMs;
 	/** Where it worked when this browser last saw it live; none if it never did. */
 	readonly facts: KeptFacts | undefined;
+	readonly onDelete: (deleting: Deleting) => void;
 }) {
 	return (
 		<SessionCard
 			archive={false}
 			facts={facts && { ...facts, placed: true }}
 			name={name}
+			onDelete={onDelete}
 			parent={parent}
 			root={root}
 			session={session}
@@ -307,7 +361,8 @@ export function SessionCard({
 	facts,
 	detail,
 	archive,
-	beforeMove,
+	leave,
+	onDelete,
 	children,
 }: {
 	readonly session: WorkspaceId;
@@ -320,7 +375,8 @@ export function SessionCard({
 	readonly facts?: CardFacts | undefined;
 	readonly detail?: string | undefined;
 	readonly archive: boolean;
-	readonly beforeMove?: () => void;
+	readonly leave?: () => void;
+	readonly onDelete: (deleting: Deleting) => void;
 	readonly children: (text: ReactNode) => ReactNode;
 }) {
 	const names = useNames();
@@ -331,12 +387,16 @@ export function SessionCard({
 	const info = held?.data.info;
 	const placeName = parent === root || info === undefined ? undefined : names.place(info.kind, info.name);
 	const label = archive ? "Archive" : "Restore";
-	const [deleting, setDeleting] = useState(false);
+	const asked = useRef(false);
+	const askDelete = () => {
+		asked.current = true;
+		onDelete({ session, parent, name, leave });
+	};
 
 	const moveSession = () => {
 		if (move === undefined) return;
 		action.run((ctx) => {
-			beforeMove?.();
+			leave?.();
 			return move.archiveWorkspace({ workspace: session, archived: archive }, ctx);
 		});
 	};
@@ -367,7 +427,7 @@ export function SessionCard({
 						<button
 							aria-label={`Delete ${name}`}
 							className={`${styles.sessionMove} ${styles.sessionDelete}`}
-							onClick={() => setDeleting(true)}
+							onClick={askDelete}
 							title="Delete for good"
 							type="button"
 						>
@@ -391,44 +451,31 @@ export function SessionCard({
 	);
 	if (move === undefined) return <li className={styles.sessionItem}>{card}</li>;
 
-	// The confirm stands beside the menu's trigger, not in it: a right click in it must not open the menu.
 	return (
-		<>
-			<ContextMenu.Root>
-				<ContextMenu.Trigger render={<li className={styles.sessionItem} />}>{card}</ContextMenu.Trigger>
-				<ContextMenu.Portal>
-					<ContextMenu.Positioner>
-						{/* Delete… hands the focus to its confirm; only a menu closed by key gives it back. */}
-						<ContextMenu.Popup finalFocus={(closeType) => !deleting && closeType === "keyboard"}>
-							<ContextMenu.Item icon={archive ? <ArchiveIcon /> : <UnarchiveIcon />} onClick={moveSession}>
-								{label}
-							</ContextMenu.Item>
-							<ContextMenu.Separator />
-							<ContextMenu.Item
-								className={styles.menuDanger}
-								icon={<DeleteIcon />}
-								onClick={() => setDeleting(true)}
-							>
-								Delete…
-							</ContextMenu.Item>
-						</ContextMenu.Popup>
-					</ContextMenu.Positioner>
-				</ContextMenu.Portal>
-			</ContextMenu.Root>
-			{deleting ? (
-				<ConfirmSheet
-					act="Delete"
-					onClose={() => setDeleting(false)}
-					onConfirm={async (ctx) => {
-						// Gone first, then left: leaving closes this confirm, which aborts a call still under way.
-						await move.removeWorkspace({ workspace: session }, ctx);
-						beforeMove?.();
-					}}
-					text={`${status === "working" ? "It is working now, and that work stops. " : ""}The session goes with everything in it. This can't be undone.`}
-					title={`Delete ${name}?`}
-				/>
-			) : null}
-		</>
+		<ContextMenu.Root>
+			<ContextMenu.Trigger
+				onContextMenu={() => {
+					asked.current = false;
+				}}
+				render={<li className={styles.sessionItem} />}
+			>
+				{card}
+			</ContextMenu.Trigger>
+			<ContextMenu.Portal>
+				<ContextMenu.Positioner>
+					{/* Delete… hands the focus to its confirm; only a menu closed by key gives it back. */}
+					<ContextMenu.Popup finalFocus={(closeType) => !asked.current && closeType === "keyboard"}>
+						<ContextMenu.Item icon={archive ? <ArchiveIcon /> : <UnarchiveIcon />} onClick={moveSession}>
+							{label}
+						</ContextMenu.Item>
+						<ContextMenu.Separator />
+						<ContextMenu.Item className={styles.menuDanger} icon={<DeleteIcon />} onClick={askDelete}>
+							Delete…
+						</ContextMenu.Item>
+					</ContextMenu.Popup>
+				</ContextMenu.Positioner>
+			</ContextMenu.Portal>
+		</ContextMenu.Root>
 	);
 }
 

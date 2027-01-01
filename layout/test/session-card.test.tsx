@@ -8,12 +8,14 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { type ComponentPageOptions, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { homePath, navigate } from "@earendil-works/pi-roam/v1/web";
+import type { RailModel } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor } from "@testing-library/dom";
-import { SessionCard } from "../session-tabs.tsx";
+import { useState } from "react";
+import { DeleteConfirm, type Deleting, SessionCard, SessionTabs } from "../session-tabs.tsx";
 
 const BY = { kind: "plugin", plugin: ids.plugin("acme.test") } as const;
 
-/** A page drawing the card of a new session "Trip", live or archived; `steps` logs each `beforeMove`. */
+/** A page drawing the card of a new session "Trip", live or archived; `steps` logs each `leave`. */
 async function cardPage({ live = true, as = "editor" }: { live?: boolean; as?: ComponentPageOptions["as"] } = {}) {
 	const page = await componentPage({ as });
 	const session = await page.things.makeWorkspace({
@@ -24,26 +26,37 @@ async function cardPage({ live = true, as = "editor" }: { live?: boolean; as?: C
 		by: BY,
 	});
 	const steps: string[] = [];
-	page.render(
-		<ul>
-			<SessionCard
-				archive={live}
-				beforeMove={() => {
-					steps.push("left");
-					navigate(homePath([], CodingApp));
-				}}
-				name="Trip"
-				parent={page.team}
-				root={page.pi}
-				session={session}
-				status="working"
-				time={null}
-				word="Working"
-			>
-				{(text) => <div>{text}</div>}
-			</SessionCard>
-		</ul>,
-	);
+	const leave = () => {
+		steps.push("left");
+		navigate(homePath([], CodingApp));
+	};
+	function Card() {
+		const [deleting, setDeleting] = useState<Deleting>();
+		return (
+			<>
+				<ul>
+					<SessionCard
+						archive={live}
+						leave={leave}
+						name="Trip"
+						onDelete={setDeleting}
+						parent={page.team}
+						root={page.pi}
+						session={session}
+						status="working"
+						time={null}
+						word="Working"
+					>
+						{(text) => <div>{text}</div>}
+					</SessionCard>
+				</ul>
+				{deleting === undefined ? null : (
+					<DeleteConfirm deleting={deleting} onClose={() => setDeleting(undefined)} working />
+				)}
+			</>
+		);
+	}
+	page.render(<Card />);
 	const called = (method: string) => page.calls.log.filter((call) => call.method === method).length;
 	const openMenu = async () => {
 		await page.screen.findByRole("button", { name: /^(Archive|Restore) Trip$/ });
@@ -103,5 +116,32 @@ describe("a session card's right-click menu", () => {
 		await page.loaded();
 		assert.equal(page.screen.queryByRole("menu"), null);
 		assert.equal(page.screen.queryByRole("button"), null);
+	});
+
+	it("keeps the confirm when the session's card leaves the tab under it", async () => {
+		const page = await componentPage({ as: "editor" });
+		const session = await page.things.makeWorkspace({
+			kind: SessionWorkspace.name,
+			workspace: page.team,
+			name: "Trip",
+			input: {},
+			by: BY,
+		});
+		await page.things.setArchived({ parent: page.team, workspace: session, archived: true });
+		// The Away tab reads nothing of the model but its root.
+		page.render(<SessionTabs model={{ root: page.team } as RailModel} />);
+		await page.user.click(await page.screen.findByRole("button", { name: /^Away/ }));
+		await page.screen.findByRole("button", { name: "Delete Trip" });
+		await page.user.click(page.screen.getByText("Trip"), "right");
+		await page.user.click(await page.screen.findByRole("menuitem", { name: "Delete…" }));
+		await page.screen.findByRole("dialog");
+
+		// Another tab shown under the open confirm: the card goes, as when its session starts or stops working.
+		page.screen.getByRole("button", { name: /^Inbox/, hidden: true }).click();
+		await waitFor(() => assert.equal(page.screen.queryByText("Trip"), null));
+		await page.user.click(page.screen.getByRole("button", { name: "Delete" }));
+		await waitFor(async () => assert.equal(await page.things.workspace(session), undefined));
+		await waitFor(() => assert.equal(page.screen.queryByRole("dialog"), null));
+		await page.loaded();
 	});
 });
