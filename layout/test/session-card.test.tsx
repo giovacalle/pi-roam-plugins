@@ -1,10 +1,13 @@
 // A session card's right-click menu, in a page of a real browser on a real Pi: what it offers, and that a session goes
-// only after the confirm, left first where it is open.
+// only after the confirm. The page is left for real: leaving closes the confirm, which would call a delete under way back.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { Workspace } from "@earendil-works/pi-roam/v1";
+import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { type ComponentPageOptions, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
+import { homePath, navigate } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
 import { SessionCard } from "../session-tabs.tsx";
 
@@ -25,7 +28,10 @@ async function cardPage({ live = true, as = "editor" }: { live?: boolean; as?: C
 		<ul>
 			<SessionCard
 				archive={live}
-				beforeMove={() => steps.push("left")}
+				beforeMove={() => {
+					steps.push("left");
+					navigate(homePath([], CodingApp));
+				}}
 				name="Trip"
 				parent={page.team}
 				root={page.pi}
@@ -49,8 +55,8 @@ async function cardPage({ live = true, as = "editor" }: { live?: boolean; as?: C
 }
 
 describe("a session card's right-click menu", () => {
-	it("offers Archive and Delete… on a live session, and deletes only once confirmed, after leaving it", async () => {
-		const { page, steps, called, openMenu, items } = await cardPage();
+	it("offers Archive and Delete… on a live session, and deletes only once confirmed, then leaves it", async () => {
+		const { page, session, steps, called, openMenu, items } = await cardPage();
 		await openMenu();
 		assert.deepEqual(items(), ["Archive", "Delete…"]);
 
@@ -64,9 +70,13 @@ describe("a session card's right-click menu", () => {
 
 		await openMenu();
 		await page.user.click(page.screen.getByRole("menuitem", { name: "Delete…" }));
+		const removal = page.calls.hold(Workspace, "removeWorkspace");
 		await page.user.click(await page.screen.findByRole("button", { name: "Delete" }));
-		await waitFor(() => assert.equal(called("removeWorkspace"), 1));
-		assert.deepEqual(steps, ["left"]);
+		await removal.made;
+		assert.deepEqual(steps, [], "the page stays until the session is gone");
+		removal.release();
+		await waitFor(() => assert.deepEqual(steps, ["left"]));
+		assert.equal(await page.things.workspace(session), undefined);
 		await page.loaded();
 	});
 

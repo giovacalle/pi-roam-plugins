@@ -419,9 +419,10 @@ export function SessionCard({
 				<ConfirmSheet
 					act="Delete"
 					onClose={() => setDeleting(false)}
-					onConfirm={(ctx) => {
+					onConfirm={async (ctx) => {
+						// Gone first, then left: leaving closes this confirm, which aborts a call still under way.
+						await move.removeWorkspace({ workspace: session }, ctx);
 						beforeMove?.();
-						return move.removeWorkspace({ workspace: session }, ctx);
 					}}
 					text={`${status === "working" ? "It is working now, and that work stops. " : ""}The session goes with everything in it. This can't be undone.`}
 					title={`Delete ${name}?`}

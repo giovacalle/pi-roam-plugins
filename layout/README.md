@@ -21,8 +21,8 @@ Herdr's blocked agents. Pi Roam sets no such attention on a session (`plugins/se
 
 ## Right click on a card
 
-Archive (Restore under Away) and Delete…, for who may move the session. Delete… asks first, leaves the session if it is
-open, and can't be undone. `npm run test:page` covers it: it needs Node 26 on the `PATH` and a Chromium
+Archive (Restore under Away) and Delete…, for who may move the session. Delete… asks first and can't be undone; an open
+session is left once it is gone. `npm run test:page` covers it: it needs Node 26 on the `PATH` and a Chromium
 (`CHROMIUM_BIN`, or Playwright's).
 
 ## Away cards
