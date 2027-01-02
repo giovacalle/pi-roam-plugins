@@ -49,6 +49,8 @@ const INFO = ["info"] as const;
 const NO_READ = [] as const;
 const SCREEN = { screen: CodingApp } as const;
 const TAB_KEY = "pi-roam-layout.rail-tab";
+/** Stop auto-pulling pages for waiting sessions past this bound (e.g. a waiting session outside this root). */
+const MAX_AUTO_PULL_ROWS = 250;
 
 const TABS = ["inbox", "working", "away"] as const;
 type TabId = (typeof TABS)[number];
@@ -131,7 +133,7 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `live` changes as its pages come in: read the count again.
 	useEffect(() => {
-		if (missing === 0 || live.kind !== "ready" || !live.moreAfter) return;
+		if (missing === 0 || live.kind !== "ready" || !live.moreAfter || live.rows.length >= MAX_AUTO_PULL_ROWS) return;
 		void pulling.overlap((ctx) => live.more(ctx));
 	}, [missing, live]);
 

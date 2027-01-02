@@ -1,21 +1,28 @@
 // Which sessions hold a pending Inbox request: the yellow "Needs you" of the rail, after Herdr's blocked agents. Pi
 // Roam sets no attention on a session (plugins/sessions/facts.ts), so the rail reads the Inbox instead.
 
-import { type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { Question, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 
 /** A pending request as the Inbox lists it: the fields this reads. */
 export type WaitingRequest = {
-	readonly type?: string | undefined;
+	readonly type: string;
 	readonly workspace: WorkspaceId;
-	readonly askingSession?: SessionId | undefined;
 	readonly conversation?: { readonly session: SessionId } | undefined;
 };
 
-/** The sessions of the pending actionable Inbox requests, each once. */
+/**
+ * The sessions of the pending session-backed Inbox requests, each once: every request with a `conversation`, plus
+ * legacy `Question` rows whose `workspace` is the session. Non-session workspace requests are omitted so they never
+ * trigger sidebar auto-paging.
+ */
 export function waitingSessions(requests: readonly WaitingRequest[]): ReadonlySet<SessionId> {
-	return new Set(
-		requests.map((request) => request.conversation?.session ?? request.askingSession ?? sessionOf(request.workspace)),
-	);
+	const sessions = new Set<SessionId>();
+	for (const request of requests) {
+		const session =
+			request.conversation?.session ?? (request.type === Question.name ? sessionOf(request.workspace) : undefined);
+		if (session !== undefined) sessions.add(session);
+	}
+	return sessions;
 }
 
 /** One page of the Inbox's pending requests. */

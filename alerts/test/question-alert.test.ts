@@ -83,11 +83,12 @@ describe("a pending request as an alert", () => {
 		assert.deepEqual(alertsOf(rows, new Set(["r1", "r2", "r3", "r4"])), []);
 	});
 
-	it("extracts waiting session ids from conversation, askingSession, or workspace", () => {
+	it("extracts waiting session ids from conversation, or workspace for a legacy Question", () => {
 		const sessions = waitingSessionsOf([
 			{ request: "r1", type: "apo.ask-next.prompts", workspace: "ws-parent", conversation: { session: "s-1" } },
-			{ request: "r2", type: "pi.things.elevation", workspace: "ws-parent", askingSession: "s-2" },
+			{ request: "r2", type: "pi.things.elevation", workspace: "ws-parent", conversation: { session: "s-2" } },
 			{ request: "r3", type: QUESTION, workspace: "s-3" },
+			{ request: "r4", type: "acme.polls.poll", workspace: "ws-project" },
 		]);
 		assert.deepEqual([...sessions], ["s-1", "s-2", "s-3"]);
 	});

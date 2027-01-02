@@ -16,7 +16,7 @@ import { type ReactNode, useEffect, useEffectEvent, useRef } from "react";
 import { Alerts } from "./contract.ts";
 import { alertsPlugin } from "./plugin.ts";
 import { allWaiting, reconcileInbox, waitingSessionsOf } from "./question-alert.ts";
-import { type SessionSnapshot, sessionAlertsOf } from "./session-alert.ts";
+import { type SessionHistory, sessionAlertsOf } from "./session-alert.ts";
 import { AlertSessions } from "./sessions-list.ts";
 
 const NO_READ = [] as const;
@@ -48,38 +48,49 @@ function OwnerAlertWatch(): null {
 
 	const inboxState = useRef<{ seeded: boolean; readonly seen: Set<string> }>({ seeded: false, seen: new Set() });
 	const waiting = useRef<ReadonlySet<string>>(new Set());
-	const prevSessions = useRef<ReadonlyMap<string, SessionSnapshot>>(undefined);
+	const inboxSync = useRef<Promise<void>>(Promise.resolve());
+	const prevSessions = useRef<SessionHistory>(undefined);
 	const generation = useRef(0);
 
-	const look = useEffectEvent(async () => {
+	const look = useEffectEvent(() => {
 		if (held === undefined || !connected) return;
 		const mine = ++generation.current;
-		const rows = await allWaiting<RequestId>((after) =>
+		const fetched = allWaiting<RequestId>((after) =>
 			read((ctx) => held.plain.actionablePage({ limit: PAGE, ...(after === undefined ? {} : { after }) }, ctx)).then(
 				(reply) => (reply.kind === "done" ? reply.value : undefined),
 			),
-		);
-		// A newer read supersedes this one, and a failed page changes nothing.
-		if (rows === undefined || mine !== generation.current) return;
-		waiting.current = waitingSessionsOf(rows);
-		const isQuiet = quiet();
-		const { seeded, alerts: pending } = reconcileInbox(rows, inboxState.current, isQuiet);
-		inboxState.current.seeded = seeded;
-		if (isQuiet || notify === undefined || pending.length === 0) return;
-		for (const alert of pending) {
-			// The page got focus back, or the Inbox moved on: the ones left are theirs to tell.
-			if (quiet() || mine !== generation.current) return;
-			if (inboxState.current.seen.has(alert.request)) continue;
-			inboxState.current.seen.add(alert.request);
-			const sent = await send((ctx) => notify.notify({ title: alert.title, body: alert.body }, ctx));
-			// A banner that did not show is not told: the next read tries again.
-			if (sent.kind !== "done") inboxState.current.seen.delete(alert.request);
-		}
+		).then((rows) => {
+			if (rows !== undefined && mine === generation.current) waiting.current = waitingSessionsOf(rows);
+			return rows;
+		});
+		inboxSync.current = fetched.then(() => {});
+		void fetched.then(async (rows) => {
+			// A newer read supersedes this one, and a failed page changes nothing.
+			if (rows === undefined || mine !== generation.current) return;
+			const isQuiet = quiet();
+			const { seeded, alerts: pending } = reconcileInbox(rows, inboxState.current, isQuiet);
+			inboxState.current.seeded = seeded;
+			if (isQuiet || notify === undefined || pending.length === 0) return;
+			for (let i = 0; i < pending.length; i++) {
+				if (mine !== generation.current) return;
+				if (quiet()) {
+					// Focus returned mid-burst: absorb the remaining requests so leaving the window never replays them.
+					for (let j = i; j < pending.length; j++) inboxState.current.seen.add(pending[j]!.request);
+					return;
+				}
+				const alert = pending[i]!;
+				if (inboxState.current.seen.has(alert.request)) continue;
+				inboxState.current.seen.add(alert.request);
+				const sent = await send((ctx) => notify.notify({ title: alert.title, body: alert.body }, ctx));
+				// A banner that did not show is not told: the next read tries again.
+				if (sent.kind !== "done") inboxState.current.seen.delete(alert.request);
+			}
+		});
 	});
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the Inbox's revision says it moved: read again.
 	useEffect(() => {
-		void look();
+		look();
 	}, [held, revision, connected, notify]);
 
 	const checkSessions = useEffectEvent(() => {
@@ -90,8 +101,23 @@ function OwnerAlertWatch(): null {
 		const { next, alerts: pending } = sessionAlertsOf(sessions.rows, prevSessions.current, waiting.current);
 		prevSessions.current = next;
 		if (isQuiet || notify === undefined || pending.length === 0) return;
+		const deliver = notify;
 		for (const alert of pending) {
-			void send((ctx) => notify.notify({ title: alert.title, body: alert.body }, ctx));
+			if (alert.kind === "failed") {
+				void send((ctx) => deliver.notify({ title: alert.title, body: alert.body }, ctx));
+				continue;
+			}
+			// Wait for any in-flight Inbox fetch so a session that just raised a request does not also fire Done.
+			void (async () => {
+				let synced = inboxSync.current;
+				await synced;
+				while (inboxSync.current !== synced) {
+					synced = inboxSync.current;
+					await synced;
+				}
+				if (quiet() || waiting.current.has(alert.session)) return;
+				void send((ctx) => deliver.notify({ title: alert.title, body: alert.body }, ctx));
+			})();
 		}
 	});
 

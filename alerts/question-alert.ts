@@ -1,5 +1,7 @@
 // Which pending Inbox requests need the person's attention, and the words of the banner for one.
 
+import { Question } from "@earendil-works/pi-roam/v1";
+
 /** A pending request as the Inbox lists it: the fields an alert reads. */
 export type WaitingRequest = {
 	readonly request: string;
@@ -9,7 +11,6 @@ export type WaitingRequest = {
 	readonly description?: string | undefined;
 	readonly input?: unknown;
 	readonly workspace?: string | undefined;
-	readonly askingSession?: string | undefined;
 	readonly conversation?: { readonly session: string } | undefined;
 };
 
@@ -61,11 +62,14 @@ export function alertsOf(requests: readonly WaitingRequest[], seen: ReadonlySet<
 	return alerts;
 }
 
-/** The session ids currently holding an actionable Inbox request. */
+/**
+ * The session ids currently holding an actionable Inbox request: every request with a `conversation`, plus legacy
+ * `Question` rows whose `workspace` is the session. Non-session workspace requests are omitted.
+ */
 export function waitingSessionsOf(requests: readonly WaitingRequest[]): ReadonlySet<string> {
 	const sessions = new Set<string>();
 	for (const request of requests) {
-		const session = request.conversation?.session ?? request.askingSession ?? request.workspace;
+		const session = request.conversation?.session ?? (request.type === Question.name ? request.workspace : undefined);
 		if (session !== undefined && session !== "") sessions.add(session);
 	}
 	return sessions;
