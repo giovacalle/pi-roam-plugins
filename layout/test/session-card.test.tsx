@@ -15,6 +15,7 @@ import type { RailModel, RailRow } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor } from "@testing-library/dom";
 import { useMemo, useState } from "react";
 import { DeleteConfirm, type Deleting, SessionCard, SessionTabs } from "../session-tabs.tsx";
+import { SpacesRailView } from "../spaces.tsx";
 
 const BY = { kind: "plugin", plugin: ids.plugin("acme.test") } as const;
 
@@ -169,6 +170,73 @@ describe("a session card's right-click menu", () => {
 		await page.user.click(page.screen.getByRole("button", { name: "Delete" }));
 		await waitFor(async () => assert.equal(await page.things.workspace(session), undefined));
 		await waitFor(() => assert.equal(page.screen.queryByRole("dialog"), null));
+		await page.loaded();
+	});
+
+	it("leaves the open session when clicking empty sidebar space, but not on tabs, cards, or menu dismiss", async () => {
+		const page = await componentPage({
+			as: "owner",
+			address: async (world, things) => {
+				const active = await things.makeWorkspace({
+					kind: SessionWorkspace.name,
+					workspace: world.pi,
+					name: "Active",
+					input: {},
+					by: BY,
+				});
+				const away = await things.makeWorkspace({
+					kind: SessionWorkspace.name,
+					workspace: world.team,
+					name: "Trip",
+					input: {},
+					by: BY,
+				});
+				await things.setArchived({ parent: world.team, workspace: away, archived: true });
+				return `/w/${world.pi}/${active}?app=${CodingApp}`;
+			},
+		});
+		const railModel = {
+			root: page.team,
+			state: { useSelected: () => false },
+			linkOf: () => "#",
+			press: () => {},
+		} as unknown as RailModel;
+		page.render(
+			<aside data-coding-sidebar="" style={{ height: 400, display: "flex", flexDirection: "column" }}>
+				<SpacesRailView model={railModel} />
+				<div data-testid="sidebar-empty" style={{ flex: 1, minHeight: 80 }} />
+			</aside>,
+		);
+		await page.loaded();
+
+		// Clicking a tab stays in the session.
+		await page.user.click(await page.screen.findByRole("button", { name: /^Away/ }));
+		await page.screen.findByRole("button", { name: "Restore Trip" });
+		assert.equal(page.moves.length, 0);
+
+		// Clicking over empty space to dismiss an open context menu does not leave the session.
+		await page.user.click(page.screen.getByText("Trip"), "right");
+		await page.screen.findByRole("menu");
+		await page.user.mouse.move(page.screen.getByTestId("sidebar-empty"));
+		await page.user.mouse.down();
+		await page.user.mouse.up();
+		await waitFor(() => assert.equal(page.screen.queryByRole("menu"), null));
+		assert.equal(page.moves.length, 0);
+
+		// Clicking an Away card opens that session instead of leaving to Coding's start screen.
+		await page.user.click(page.screen.getByRole("button", { name: /^Trip/ }));
+		await waitFor(() => assert.equal(page.moves.length, 1));
+		assert.notEqual(page.moves.at(0)?.to, homePath([], CodingApp));
+
+		// Clicking empty space below the rail leaves the open session for Coding's start screen.
+		await page.user.click(page.screen.getByTestId("sidebar-empty"));
+		await waitFor(() => assert.equal(page.moves.length, 2));
+		assert.equal(page.moves.at(1)?.to, homePath([], CodingApp));
+		await page.loaded();
+
+		// Once on the start screen, clicking empty sidebar space is a no-op.
+		await page.user.click(page.screen.getByTestId("sidebar-empty"));
+		assert.equal(page.moves.length, 2);
 		await page.loaded();
 	});
 });

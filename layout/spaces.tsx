@@ -17,11 +17,12 @@ import type { TitleBarViewProps } from "@earendil-works/pi-roam/v1/web/chrome";
 import type { RailFootModel, RailModel } from "@earendil-works/pi-roam/v1/web/coding";
 import type { HeroProps } from "@earendil-works/pi-roam/v1/web/home";
 import type { PaneLayoutProps } from "@earendil-works/pi-roam/v1/web/layout";
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { setSpacesRailRoot, useActiveLocation } from "./chrome-context.tsx";
 import { CustomPaneGrid } from "./pane-grid.tsx";
 import { SessionTabs } from "./session-tabs.tsx";
+import { shouldLeaveSession } from "./sidebar-deselect.ts";
 import styles from "./spaces.module.css";
 
 /** The coding app's own New session command, named here by its id: its contract doesn't export it. */
@@ -109,12 +110,42 @@ function NewSessionButton({ place }: { readonly place: WorkspaceId | undefined }
 
 /** Narrow left rail: every session under the Inbox / Working / Away tabs. */
 export function SpacesRailView({ model }: { readonly model: RailModel }) {
+	const active = useActiveLocation();
+	const railRef = useRef<HTMLElement>(null);
+	const onSidebarClick = useEffectEvent((event: MouseEvent, container: Element, popupWasOpen: boolean) => {
+		if (popupWasOpen || document.querySelector('[role="menu"], [role="dialog"]') !== null) return;
+		const hasSelection = window.getSelection()?.type === "Range";
+		if (shouldLeaveSession(event, container, active.isSession, hasSelection)) {
+			navigate(homePath([], CodingApp));
+		}
+	});
 	useLayoutEffect(() => {
 		setSpacesRailRoot(model.root);
 		return () => setSpacesRailRoot(undefined);
 	}, [model.root]);
+	// Listen on the enclosing sidebar/drawer rather than only `<nav>`, so empty space below a short list counts too.
+	useEffect(() => {
+		const rail = railRef.current;
+		if (rail === null) return;
+		const container = rail.closest("[data-coding-sidebar], [data-coding-drawer]") ?? rail;
+		let popupOpenAtDown = false;
+		const onPointerDown = () => {
+			popupOpenAtDown = document.querySelector('[role="menu"], [role="dialog"]') !== null;
+		};
+		const onClick = (event: Event) => {
+			const dismissed = popupOpenAtDown;
+			popupOpenAtDown = false;
+			if (event instanceof MouseEvent) onSidebarClick(event, container, dismissed);
+		};
+		window.addEventListener("pointerdown", onPointerDown, true);
+		container.addEventListener("click", onClick);
+		return () => {
+			window.removeEventListener("pointerdown", onPointerDown, true);
+			container.removeEventListener("click", onClick);
+		};
+	}, []);
 	return (
-		<nav aria-label="Sessions" className={styles.rail} data-roam-spaces-rail="">
+		<nav aria-label="Sessions" className={styles.rail} data-roam-spaces-rail="" ref={railRef}>
 			<SessionTabs model={model} />
 		</nav>
 	);

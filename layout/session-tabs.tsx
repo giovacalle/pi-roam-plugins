@@ -673,7 +673,13 @@ export function SessionCard({
 			<ErrorLine text={error} />
 		</>
 	);
-	if (onMove === undefined && !canDelete) return <li className={styles.sessionItem}>{card}</li>;
+	if (onMove === undefined && !canDelete) {
+		return (
+			<li className={styles.sessionItem} data-roam-session-card="">
+				{card}
+			</li>
+		);
+	}
 
 	return (
 		<ContextMenu.Root>
@@ -681,7 +687,7 @@ export function SessionCard({
 				onContextMenu={() => {
 					asked.current = false;
 				}}
-				render={<li className={styles.sessionItem} />}
+				render={<li className={styles.sessionItem} data-roam-session-card="" />}
 			>
 				{card}
 			</ContextMenu.Trigger>
