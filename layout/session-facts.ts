@@ -35,7 +35,9 @@ export function useSessionFacts(workspace: WorkspaceId, changed: number): Sessio
 	const session = sessionOf(workspace);
 	const agent = useSessionAgent(session, AGENT_READ);
 	const data = agent.kind === "ready" ? agent.held.data : undefined;
-	const main = data?.conversations.rows.find((row) => row.conversation === data.main);
+	const mainKey = data?.main;
+	const main =
+		mainKey === undefined ? undefined : data?.conversations.rows.find((row) => row.conversation === mainKey);
 	const subagents = data?.subagents.rows ?? [];
 
 	const where = useConversationLocation(session, undefined);

@@ -1,9 +1,10 @@
-// The plugin's server facet: serves the Selection the Inbox and Working tabs list.
+// The plugin's server facet: serves the Away marks and the Selections the Inbox, Working and Away tabs list.
 
 import { defineFacet } from "@earendil-works/pi-roam/v1";
-import { serveSelections } from "@earendil-works/pi-roam/v1/server";
-import { RailSessions } from "./sessions-list.ts";
+import { serveMarks, serveSelections } from "@earendil-works/pi-roam/v1/server";
+import { Away, AwayAt, AwaySessions, RailSessions } from "./sessions-list.ts";
 
 export default defineFacet((host) => {
-	serveSelections(host, [RailSessions]);
+	serveMarks(host, [Away, AwayAt]);
+	serveSelections(host, [RailSessions, AwaySessions]);
 });

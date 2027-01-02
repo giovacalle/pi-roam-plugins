@@ -1,17 +1,22 @@
 // The rail's Inbox / Working / Away tabs, after Herdr's sidebar: Working holds the sessions running now, Inbox every
-// other live one (failed and waiting first), Away the archived ones. Archive and Restore move a session between them.
+// other live one (failed and waiting first), Away the archived ones. Archiving sets a per-person Away mark so clicking
+// an Away session opens it without restoring first; legacy natively archived sessions convert to mark-away on click.
+// When a mark-away session receives a new message, it exits Away automatically.
 
 import {
 	type EpochMs,
+	MyMarks,
+	NO_TIME,
 	type RequestId,
 	RequestInbox,
 	type SelectionRow,
 	type SessionId,
 	sessionOf,
+	type Workspace,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
-import { ReadAt, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { ReadAt } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ArchiveIcon,
 	BoltIcon,
@@ -21,6 +26,7 @@ import {
 	ContextMenu,
 	DeleteIcon,
 	ErrorLine,
+	type Held,
 	homePath,
 	InboxIcon,
 	navigate,
@@ -29,6 +35,7 @@ import {
 	useAction,
 	useArchived,
 	useHeld,
+	useLinks,
 	useMe,
 	useNames,
 	usePreHold,
@@ -39,9 +46,10 @@ import {
 import type { RailModel, RailRow } from "@earendil-works/pi-roam/v1/web/coding";
 import { markOf, reasonOf, TimeAgo, useFailureWords } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ComponentType, type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { mergeAwayRows, shouldWakeFromAway } from "./away-logic.ts";
 import { type SessionFacts, useSessionFacts } from "./session-facts.ts";
 import { type KeptFacts, loadKept, saveSeen } from "./session-memory.ts";
-import { RailSessions } from "./sessions-list.ts";
+import { Away, AwayAt, AwaySessions, RailSessions } from "./sessions-list.ts";
 import styles from "./spaces.module.css";
 import { allWaiting, waitingSessions } from "./waiting-sessions.ts";
 
@@ -62,7 +70,8 @@ const TAB: Readonly<Record<TabId, { label: string; icon: ComponentType; empty: s
 };
 
 type SessionRow = SelectionRow<WorkspaceId>;
-/** What a card shows of its session: all of it while live, only where it worked once archived. */
+type MoveTick = NonNullable<Held<typeof Workspace, typeof INFO>["can"]["move"]>;
+/** What a card shows of its session: all of it while live, only where it worked once natively archived. */
 type CardFacts = KeptFacts & Pick<SessionFacts, "placed"> & Partial<Pick<SessionFacts, "subagents">>;
 /** A session a card asked to delete; `leave` goes off its page where it is open. */
 export type Deleting = {
@@ -84,27 +93,37 @@ const STATUS_LABEL: Readonly<Record<Status, string>> = {
 
 /** Inbox order: what asks for the person first. */
 const URGENCY: readonly Status[] = ["needs-you", "failed", "unread", "idle", "waiting", "working"];
+const EMPTY_ROWS: readonly SessionRow[] = [];
 
 /** The three tabs and the active one's list. */
 export function SessionTabs({ model }: { readonly model: RailModel }) {
 	const [tab, setTab] = useState(loadTab);
 	const live = useSelection(RailSessions, { workspace: model.root, ...SCREEN });
+	const awayLive = useSelection(AwaySessions, { workspace: model.root, ...SCREEN });
 	const archived = useArchived(model.root, SCREEN);
+	const marksHold = useHeld(MyMarks, {}, NO_READ);
+	const marks = marksHold.kind === "ready" ? marksHold.held.plain : undefined;
+	const links = useLinks();
 	const waiting = useWaitingSessions();
 	// Held here, not by the card: a card goes when its session changes tab, and the confirm must stay.
 	const [deleting, setDeleting] = useState<Deleting>();
+	const [openingLegacy, setOpeningLegacy] = useState<ReadonlySet<WorkspaceId>>(() => new Set());
+	const convertingRef = useRef(new Set<WorkspaceId>());
+	const wokenRef = useRef(new Map<WorkspaceId, EpochMs>());
 
+	const awayRows = awayLive.kind === "ready" ? awayLive.rows : EMPTY_ROWS;
 	const { inbox, working } = useMemo(
-		() => splitLive(live.kind === "ready" ? live.rows : [], waiting),
+		() => splitLive(live.kind === "ready" ? live.rows : EMPTY_ROWS, waiting),
 		[live, waiting],
 	);
-	const away = useMemo(
-		() => (archived.kind === "ready" ? archived.rows.filter((row) => row.kind === SessionWorkspace.name) : []),
-		[archived],
+	const awayItems = useMemo(
+		() => mergeAwayRows(awayRows, archived.kind === "ready" ? archived.rows : []),
+		[awayRows, archived],
 	);
-	// Read again when the archive list changes: the session just archived is in it.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `away` says when to read.
-	const kept = useMemo(() => (tab === "away" ? loadKept() : {}), [tab, away]);
+	const hasLegacyAway = useMemo(() => awayItems.some((item) => item.kind === "legacy"), [awayItems]);
+	// Read again when the legacy archive list changes: a natively archived session's last live facts live here.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `awayItems` says when to read.
+	const kept = useMemo(() => (tab === "away" && hasLegacyAway ? loadKept() : {}), [tab, hasLegacyAway, awayItems]);
 	const top = inbox[0];
 	const urgency = top === undefined ? "idle" : statusOf(top, waiting);
 	const tone: Readonly<Record<TabId, Status>> = {
@@ -115,21 +134,52 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 	const count: Readonly<Record<TabId, number>> = {
 		inbox: inbox.length,
 		working: working.length,
-		away: away.length,
+		away: awayItems.length,
 	};
-	const list = tab === "away" ? archived : live;
 	const rows = tab === "working" ? working : inbox;
 	const paging = useAction();
 	// Its own action: paging for a waiting session must never swallow a press on "Show more".
 	const pulling = useAction();
+	// Owned here, not by a card: moving a card unmounts it, which would abort the follow-up mark write or open.
+	const awayAction = useAction();
+	// Separate from user actions so automatic wake never cancels an explicit Archive, Restore or Open.
+	const wakeAction = useAction();
+
+	const wakeSession = useEffectEvent((session: WorkspaceId) => {
+		if (marks === undefined) return;
+		void wakeAction.overlap(async (ctx) => {
+			await marks.set({ workspace: session, row: session, mark: AwayAt.name, value: NO_TIME }, ctx);
+			await marks.set({ workspace: session, row: session, mark: Away.name, value: false }, ctx);
+		});
+	});
+
+	// A mark-away session that received a new message exits Away automatically.
+	useEffect(() => {
+		const currentIds = new Set(awayRows.map((row) => row.row));
+		for (const id of wokenRef.current.keys()) {
+			if (!currentIds.has(id)) wokenRef.current.delete(id);
+		}
+		if (marks === undefined) return;
+		for (const row of awayRows) {
+			if (!shouldWakeFromAway(row, isRunning(row, waiting))) continue;
+			if (wokenRef.current.get(row.row) === row.touchedAt) continue;
+			wokenRef.current.set(row.row, row.touchedAt);
+			wakeSession(row.row);
+		}
+	}, [awayRows, waiting, marks]);
+
 	// A question in a session past the first page of the list: the next page is pulled, so its yellow never waits
-	// behind "Show more".
+	// behind "Show more". Exclude sessions already known to sit in Away.
 	const missing = useMemo(
 		() =>
 			live.kind !== "ready"
 				? 0
-				: [...waiting].filter((session) => !live.rows.some((row) => sessionOf(row.row) === session)).length,
-		[live, waiting],
+				: [...waiting].filter(
+						(session) =>
+							!live.rows.some((row) => sessionOf(row.row) === session) &&
+							!awayRows.some((row) => sessionOf(row.row) === session),
+					).length,
+		[live, awayRows, waiting],
 	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `live` changes as its pages come in: read the count again.
 	useEffect(() => {
@@ -137,9 +187,69 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 		void pulling.overlap((ctx) => live.more(ctx));
 	}, [missing, live]);
 
+	const archiveLive = (session: WorkspaceId, touchedAt: EpochMs, leave?: () => void) => {
+		if (marks === undefined) return;
+		void awayAction.overlap(async (ctx) => {
+			await marks.set({ workspace: session, row: session, mark: AwayAt.name, value: touchedAt }, ctx);
+			await marks.set({ workspace: session, row: session, mark: Away.name, value: true }, ctx);
+			leave?.();
+		});
+	};
+
+	const restoreLive = (session: WorkspaceId) => {
+		if (marks === undefined) return;
+		void awayAction.overlap(async (ctx) => {
+			await marks.set({ workspace: session, row: session, mark: AwayAt.name, value: NO_TIME }, ctx);
+			await marks.set({ workspace: session, row: session, mark: Away.name, value: false }, ctx);
+		});
+	};
+
+	const restoreLegacy = (session: WorkspaceId, move: MoveTick) => {
+		void awayAction.overlap((ctx) => move.archiveWorkspace({ workspace: session, archived: false }, ctx));
+	};
+
+	const openLegacy = (session: WorkspaceId, archivedAt: EpochMs, move: MoveTick) => {
+		if (marks === undefined || convertingRef.current.has(session)) return;
+		convertingRef.current.add(session);
+		setOpeningLegacy(new Set(convertingRef.current));
+		void awayAction
+			.overlap(async (ctx) => {
+				await move.archiveWorkspace({ workspace: session, archived: false }, ctx);
+				await marks.set({ workspace: session, row: session, mark: AwayAt.name, value: archivedAt }, ctx);
+				await marks.set({ workspace: session, row: session, mark: Away.name, value: true }, ctx);
+				links.open({ kind: "workspace", workspace: session });
+			})
+			.finally(() => {
+				convertingRef.current.delete(session);
+				setOpeningLegacy(new Set(convertingRef.current));
+			});
+	};
+
 	const pick = (next: TabId) => {
 		setTab(next);
 		saveTab(next);
+	};
+
+	const awayHasMore = hasMore(awayLive) || hasMore(archived);
+	const awayLoading = awayItems.length === 0 && (awayLive.kind === "loading" || archived.kind === "loading");
+	const awayError =
+		awayLive.kind === "failed" ? awayLive.error : archived.kind === "failed" ? archived.error : undefined;
+	const awayUnavailable = awayItems.length === 0 && awayLive.kind === "unavailable" && archived.kind === "unavailable";
+
+	const listLoading = tab === "away" ? awayLoading : live.kind === "loading";
+	const listError = tab === "away" ? awayError : live.kind === "failed" ? live.error : undefined;
+	const listUnavailable = tab === "away" ? awayUnavailable : live.kind === "unavailable";
+	const canShowMore = tab === "away" ? awayHasMore : live.kind === "ready" && live.moreAfter;
+
+	const showMore = () => {
+		if (tab === "away") {
+			void paging.run(async (ctx) => {
+				if (awayLive.kind === "ready" && awayLive.moreAfter) await awayLive.more(ctx);
+				if (archived.kind === "ready" && archived.moreAfter) await archived.more(ctx);
+			});
+			return;
+		}
+		if (live.kind === "ready" && live.moreAfter) void paging.run(live.more);
 	};
 
 	return (
@@ -147,8 +257,7 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 			<div className={styles.tabs} data-roam-session-tabs="">
 				{TABS.map((id) => {
 					const { label, icon: Icon } = TAB[id];
-					const more =
-						(id === "away" ? archived : live).kind === "ready" && hasMore(id === "away" ? archived : live);
+					const more = id === "away" ? awayHasMore : hasMore(live);
 					return (
 						<button
 							aria-pressed={tab === id}
@@ -170,36 +279,62 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 				})}
 			</div>
 
-			{list.kind === "loading" ? (
+			{listLoading ? (
 				<div className={styles.emptyHint}>Loading…</div>
-			) : list.kind === "failed" ? (
-				<ErrorLine text={list.error} />
-			) : list.kind === "unavailable" ? (
+			) : listError !== undefined && count[tab] === 0 ? (
+				<ErrorLine text={listError} />
+			) : listUnavailable ? (
 				<div className={styles.emptyHint}>Not available</div>
 			) : count[tab] === 0 ? (
 				<div className={styles.emptyHint}>{TAB[tab].empty}</div>
 			) : (
 				<ul className={styles.sessionList}>
 					{tab === "away"
-						? away.map((row) => (
-								<AwayItem
-									archivedAt={row.archivedAt}
-									facts={kept[row.workspace]}
-									key={row.workspace}
-									name={row.name}
-									onDelete={setDeleting}
-									parent={row.parent}
-									root={model.root}
-									session={row.workspace}
-								/>
-							))
+						? awayItems.map((entry) =>
+								entry.kind === "live" ? (
+									<AwayLiveItem
+										key={entry.id}
+										marksReady={marks !== undefined}
+										model={model}
+										onDelete={setDeleting}
+										onRestore={restoreLive}
+										row={entry.row}
+										waiting={waiting}
+									/>
+								) : (
+									<LegacyAwayItem
+										archivedAt={entry.row.archivedAt}
+										facts={kept[entry.row.workspace]}
+										key={entry.id}
+										marksReady={marks !== undefined}
+										name={entry.row.name}
+										onDelete={setDeleting}
+										onOpen={openLegacy}
+										onRestore={restoreLegacy}
+										opening={openingLegacy.has(entry.row.workspace)}
+										parent={entry.row.parent}
+										root={model.root}
+										session={entry.row.workspace}
+									/>
+								),
+							)
 						: rows.map((row) => (
-								<LiveItem key={row.row} model={model} onDelete={setDeleting} row={row} waiting={waiting} />
+								<LiveItem
+									key={row.row}
+									marksReady={marks !== undefined}
+									model={model}
+									onArchive={archiveLive}
+									onDelete={setDeleting}
+									row={row}
+									waiting={waiting}
+								/>
 							))}
 				</ul>
 			)}
-			{list.kind === "ready" && list.moreAfter ? (
-				<button className={styles.moreBtn} onClick={() => paging.run(list.more)} type="button">
+			{count[tab] > 0 && listError !== undefined ? <ErrorLine text={listError} /> : null}
+			<ErrorLine text={awayAction.error} />
+			{canShowMore ? (
+				<button className={styles.moreBtn} onClick={showMore} type="button">
 					Show more
 				</button>
 			) : null}
@@ -207,7 +342,10 @@ export function SessionTabs({ model }: { readonly model: RailModel }) {
 				<DeleteConfirm
 					deleting={deleting}
 					onClose={() => setDeleting(undefined)}
-					working={working.some((row) => row.row === deleting.session)}
+					working={
+						working.some((row) => row.row === deleting.session) ||
+						awayRows.some((row) => row.row === deleting.session && isRunning(row, waiting))
+					}
 				/>
 			)}
 		</section>
@@ -246,11 +384,15 @@ function LiveItem({
 	row,
 	model,
 	waiting,
+	marksReady,
+	onArchive,
 	onDelete,
 }: {
 	readonly row: SessionRow;
 	readonly model: RailModel;
 	readonly waiting: ReadonlySet<SessionId>;
+	readonly marksReady: boolean;
+	readonly onArchive: (session: WorkspaceId, touchedAt: EpochMs, leave?: () => void) => void;
 	readonly onDelete: (deleting: Deleting) => void;
 }) {
 	const railRow = useMemo(() => railRowOf(row), [row]);
@@ -266,17 +408,19 @@ function LiveItem({
 		saveSeen(row.row, { placed, folder, folderPath, machine, branch, branchRead });
 	}, [row.row, placed, folder, folderPath, machine, branch, branchRead]);
 
+	const leave = () => {
+		if (selected) navigate(homePath([], CodingApp));
+	};
+
 	return (
 		<SessionCard
 			archive
-			leave={() => {
-				// Before an archive, after a delete: the main area never stays on "Not available".
-				if (selected) navigate(homePath([], CodingApp));
-			}}
 			detail={detail}
 			facts={facts}
+			leave={leave}
 			name={row.name}
 			onDelete={onDelete}
+			onMove={marksReady ? () => onArchive(row.row, row.touchedAt, leave) : undefined}
 			parent={row.parent}
 			root={model.root}
 			session={row.row}
@@ -304,13 +448,84 @@ function LiveItem({
 	);
 }
 
-function AwayItem({
+/** A live session marked Away: opens on click without restoring first, and keeps live facts. */
+function AwayLiveItem({
+	row,
+	model,
+	waiting,
+	marksReady,
+	onRestore,
+	onDelete,
+}: {
+	readonly row: SessionRow;
+	readonly model: RailModel;
+	readonly waiting: ReadonlySet<SessionId>;
+	readonly marksReady: boolean;
+	readonly onRestore: (session: WorkspaceId) => void;
+	readonly onDelete: (deleting: Deleting) => void;
+}) {
+	const railRow = useMemo(() => railRowOf(row), [row]);
+	const selected = model.state.useSelected(railRow);
+	const preHold = usePreHold();
+	const liveStatus = statusOf(row, waiting);
+	const running = isRunning(row, waiting);
+	const shownStatus: Status = running ? liveStatus : "idle";
+	const facts = useSessionFacts(row.row, row.touchedAt);
+	const detail = running ? facts.step : undefined;
+	const { placed, folder, folderPath, machine, branch, branchRead } = facts;
+	useEffect(() => {
+		saveSeen(row.row, { placed, folder, folderPath, machine, branch, branchRead });
+	}, [row.row, placed, folder, folderPath, machine, branch, branchRead]);
+
+	return (
+		<SessionCard
+			archive={false}
+			detail={detail}
+			facts={facts}
+			leave={() => {
+				if (selected) navigate(homePath([], CodingApp));
+			}}
+			name={row.name}
+			onDelete={onDelete}
+			onMove={marksReady ? () => onRestore(row.row) : undefined}
+			parent={row.parent}
+			root={model.root}
+			session={row.row}
+			status={shownStatus}
+			time={<TimeAgo at={row.touchedAt} className={styles.sessionTime} />}
+			word={running ? STATUS_LABEL[liveStatus] : "Archived"}
+		>
+			{(text) => (
+				<a
+					aria-current={selected ? "page" : undefined}
+					className={`${styles.sessionLink} ${styles.sessionAway} ${selected ? styles.sessionLinkActive : ""}`}
+					data-coding-row={row.row}
+					data-session-status={shownStatus}
+					href={model.linkOf(railRow)}
+					onPointerDown={(event) => {
+						if (event.button === 0 && !event.ctrlKey) model.press(railRow, preHold);
+					}}
+					title={[row.name, detail, facts.folderPath].filter(Boolean).join("\n")}
+				>
+					{text}
+				</a>
+			)}
+		</SessionCard>
+	);
+}
+
+/** A legacy natively archived session: clicking converts it to mark-away and opens it. */
+function LegacyAwayItem({
 	session,
 	parent,
 	root,
 	name,
 	archivedAt,
 	facts,
+	marksReady,
+	opening,
+	onOpen,
+	onRestore,
 	onDelete,
 }: {
 	readonly session: WorkspaceId;
@@ -320,14 +535,23 @@ function AwayItem({
 	readonly archivedAt: EpochMs;
 	/** Where it worked when this browser last saw it live; none if it never did. */
 	readonly facts: KeptFacts | undefined;
+	readonly marksReady: boolean;
+	readonly opening: boolean;
+	readonly onOpen: (session: WorkspaceId, archivedAt: EpochMs, move: MoveTick) => void;
+	readonly onRestore: (session: WorkspaceId, move: MoveTick) => void;
 	readonly onDelete: (deleting: Deleting) => void;
 }) {
+	const place = useWorkspace(parent, NO_READ);
+	const move = place.kind === "ready" ? place.held.can.move : undefined;
+	const canOpen = move !== undefined && marksReady;
+
 	return (
 		<SessionCard
 			archive={false}
 			facts={facts && { ...facts, placed: true }}
 			name={name}
 			onDelete={onDelete}
+			onMove={move === undefined ? undefined : () => onRestore(session, move)}
 			parent={parent}
 			root={root}
 			session={session}
@@ -335,14 +559,27 @@ function AwayItem({
 			time={<TimeAgo at={archivedAt} className={styles.sessionTime} />}
 			word="Archived"
 		>
-			{(text) => (
-				<div
-					className={`${styles.sessionLink} ${styles.sessionAway}`}
-					title={[name, facts?.folderPath].filter(Boolean).join("\n")}
-				>
-					{text}
-				</div>
-			)}
+			{(text) =>
+				canOpen ? (
+					<button
+						className={`${styles.sessionLink} ${styles.sessionAway} ${styles.sessionLinkButton}`}
+						data-coding-row={session}
+						disabled={opening}
+						onClick={() => onOpen(session, archivedAt, move)}
+						title={[name, facts?.folderPath].filter(Boolean).join("\n")}
+						type="button"
+					>
+						{text}
+					</button>
+				) : (
+					<div
+						className={`${styles.sessionLink} ${styles.sessionAway}`}
+						title={[name, facts?.folderPath].filter(Boolean).join("\n")}
+					>
+						{text}
+					</div>
+				)
+			}
 		</SessionCard>
 	);
 }
@@ -350,7 +587,8 @@ function AwayItem({
 /**
  * One session's card, after Herdr's: always three lines high, so nothing moves between cards. Name and status; project
  * or folder, and time; what it does now (or why it failed), remote machine, git branch and subagents. Its labelled
- * Archive or Restore button takes the time's place on hover. A right click offers the same, and Delete….
+ * Archive or Restore button takes the time's place on hover. A right click offers the same, and Delete… where the
+ * person may move the session.
  */
 export function SessionCard({
 	session,
@@ -364,7 +602,9 @@ export function SessionCard({
 	detail,
 	archive,
 	leave,
+	onMove,
 	onDelete,
+	error,
 	children,
 }: {
 	readonly session: WorkspaceId;
@@ -378,14 +618,15 @@ export function SessionCard({
 	readonly detail?: string | undefined;
 	readonly archive: boolean;
 	readonly leave?: () => void;
+	readonly onMove?: (() => void) | undefined;
 	readonly onDelete: (deleting: Deleting) => void;
+	readonly error?: string | undefined;
 	readonly children: (text: ReactNode) => ReactNode;
 }) {
 	const names = useNames();
 	const place = useWorkspace(parent, INFO);
 	const held = place.kind === "ready" ? place.held : undefined;
-	const action = useAction(held);
-	const move = held?.can.move;
+	const canDelete = held?.can.move !== undefined;
 	const info = held?.data.info;
 	const placeName = parent === root || info === undefined ? undefined : names.place(info.kind, info.name);
 	const label = archive ? "Archive" : "Restore";
@@ -393,14 +634,6 @@ export function SessionCard({
 	const askDelete = () => {
 		asked.current = true;
 		onDelete({ session, parent, name, leave });
-	};
-
-	const moveSession = () => {
-		if (move === undefined) return;
-		action.run((ctx) => {
-			leave?.();
-			return move.archiveWorkspace({ workspace: session, archived: archive }, ctx);
-		});
 	};
 
 	const card = (
@@ -423,12 +656,12 @@ export function SessionCard({
 					<SessionExtras detail={detail} facts={facts} status={status} />
 				</>,
 			)}
-			{move === undefined ? null : (
+			{onMove === undefined ? null : (
 				<div className={styles.sessionActions}>
 					<button
 						aria-label={`${label} ${name}`}
 						className={styles.sessionMove}
-						onClick={moveSession}
+						onClick={onMove}
 						title={archive ? "Move this session to Away" : "Bring this session back to Inbox"}
 						type="button"
 					>
@@ -437,10 +670,10 @@ export function SessionCard({
 					</button>
 				</div>
 			)}
-			<ErrorLine text={action.error} />
+			<ErrorLine text={error} />
 		</>
 	);
-	if (move === undefined) return <li className={styles.sessionItem}>{card}</li>;
+	if (onMove === undefined && !canDelete) return <li className={styles.sessionItem}>{card}</li>;
 
 	return (
 		<ContextMenu.Root>
@@ -456,13 +689,17 @@ export function SessionCard({
 				<ContextMenu.Positioner>
 					{/* Delete… hands the focus to its confirm; only a menu closed by key gives it back. */}
 					<ContextMenu.Popup finalFocus={(closeType) => !asked.current && closeType === "keyboard"}>
-						<ContextMenu.Item icon={archive ? <ArchiveIcon /> : <UnarchiveIcon />} onClick={moveSession}>
-							{label}
-						</ContextMenu.Item>
-						<ContextMenu.Separator />
-						<ContextMenu.Item className={styles.menuDanger} icon={<DeleteIcon />} onClick={askDelete}>
-							Delete…
-						</ContextMenu.Item>
+						{onMove === undefined ? null : (
+							<ContextMenu.Item icon={archive ? <ArchiveIcon /> : <UnarchiveIcon />} onClick={onMove}>
+								{label}
+							</ContextMenu.Item>
+						)}
+						{onMove !== undefined && canDelete ? <ContextMenu.Separator /> : null}
+						{canDelete ? (
+							<ContextMenu.Item className={styles.menuDanger} icon={<DeleteIcon />} onClick={askDelete}>
+								Delete…
+							</ContextMenu.Item>
+						) : null}
 					</ContextMenu.Popup>
 				</ContextMenu.Positioner>
 			</ContextMenu.Portal>
@@ -516,7 +753,7 @@ function SessionExtras({
 }
 
 function hasMore(list: { readonly kind: string; readonly moreAfter?: boolean }): boolean {
-	return list.moreAfter === true;
+	return list.kind === "ready" && list.moreAfter === true;
 }
 
 const NONE_WAITING: ReadonlySet<SessionId> = new Set();

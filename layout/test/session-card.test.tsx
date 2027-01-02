@@ -1,21 +1,44 @@
-// A session card's right-click menu, in a page of a real browser on a real Pi: what it offers, and that a session goes
-// only after the confirm. The page is left for real: leaving closes the confirm, which would call a delete under way back.
+// A session card's right-click menu and the Away tab's mark-based archiving, in a real browser on a real Pi:
+// - Right-click Archive/Restore/Delete… and keeping the Delete confirm when tabs switch under it.
+// - Archiving sets per-person Away marks so clicking an Away card opens the session directly without restoring first.
+// - New activity on a mark-away session wakes it out of Away automatically.
+// - Clicking a legacy natively archived session converts it to mark-away and opens it without landing it in Inbox.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Workspace } from "@earendil-works/pi-roam/v1";
+import { type EpochMs, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { type ComponentPageOptions, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
-import { homePath, navigate } from "@earendil-works/pi-roam/v1/web";
-import type { RailModel } from "@earendil-works/pi-roam/v1/web/coding";
+import { homePath, navigate, useLinks } from "@earendil-works/pi-roam/v1/web";
+import type { RailModel, RailRow } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor } from "@testing-library/dom";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { DeleteConfirm, type Deleting, SessionCard, SessionTabs } from "../session-tabs.tsx";
 
 const BY = { kind: "plugin", plugin: ids.plugin("acme.test") } as const;
 
-/** A page drawing the card of a new session "Trip", live or archived; `steps` logs each `leave`. */
+function Tabs({ root, selected }: { readonly root: WorkspaceId; readonly selected?: WorkspaceId }) {
+	const links = useLinks();
+	const model = useMemo(
+		() =>
+			({
+				root,
+				state: {
+					useSelected: (row: RailRow) => row.kind === "workspace" && row.workspace === selected,
+				},
+				linkOf: (row: RailRow) =>
+					row.kind === "workspace"
+						? links.href({ kind: "workspace", workspace: row.workspace })
+						: homePath([], CodingApp),
+				press: () => {},
+			}) as unknown as RailModel,
+		[links, root, selected],
+	);
+	return <SessionTabs model={model} />;
+}
+
+/** A page drawing the card of a new session "Trip", live or archived; `steps` logs each `move` and `leave`. */
 async function cardPage({ live = true, as = "editor" }: { live?: boolean; as?: ComponentPageOptions["as"] } = {}) {
 	const page = await componentPage({ as });
 	const session = await page.things.makeWorkspace({
@@ -30,6 +53,10 @@ async function cardPage({ live = true, as = "editor" }: { live?: boolean; as?: C
 		steps.push("left");
 		navigate(homePath([], CodingApp));
 	};
+	const move = () => {
+		steps.push(live ? "archived" : "restored");
+		if (live) leave();
+	};
 	function Card() {
 		const [deleting, setDeleting] = useState<Deleting>();
 		return (
@@ -40,6 +67,7 @@ async function cardPage({ live = true, as = "editor" }: { live?: boolean; as?: C
 						leave={leave}
 						name="Trip"
 						onDelete={setDeleting}
+						onMove={as === "viewer" ? undefined : move}
 						parent={page.team}
 						root={page.pi}
 						session={session}
@@ -94,11 +122,10 @@ describe("a session card's right-click menu", () => {
 	});
 
 	it("archives a live session without a confirm", async () => {
-		const { page, steps, called, openMenu } = await cardPage();
+		const { page, steps, openMenu } = await cardPage();
 		await openMenu();
 		await page.user.click(page.screen.getByRole("menuitem", { name: "Archive" }));
-		await waitFor(() => assert.equal(called("archiveWorkspace"), 1));
-		assert.deepEqual(steps, ["left"]);
+		await waitFor(() => assert.deepEqual(steps, ["archived", "left"]));
 		await page.loaded();
 	});
 
@@ -109,7 +136,7 @@ describe("a session card's right-click menu", () => {
 		assert.equal(page.screen.queryByRole("button", { name: /^Delete/, hidden: true }), null, "only in the menu");
 	});
 
-	it("isn't there for who may not move the session", async () => {
+	it("isn't there when neither move nor delete is offered", async () => {
 		const { page } = await cardPage({ as: "viewer" });
 		const name = await page.screen.findByText("Trip");
 		await page.loaded();
@@ -129,8 +156,7 @@ describe("a session card's right-click menu", () => {
 			by: BY,
 		});
 		await page.things.setArchived({ parent: page.team, workspace: session, archived: true });
-		// The Away tab reads nothing of the model but its root.
-		page.render(<SessionTabs model={{ root: page.team } as RailModel} />);
+		page.render(<Tabs root={page.team} />);
 		await page.user.click(await page.screen.findByRole("button", { name: /^Away/ }));
 		await page.screen.findByRole("button", { name: "Restore Trip" });
 		await page.user.click(page.screen.getByText("Trip"), "right");
@@ -144,5 +170,107 @@ describe("a session card's right-click menu", () => {
 		await waitFor(async () => assert.equal(await page.things.workspace(session), undefined));
 		await waitFor(() => assert.equal(page.screen.queryByRole("dialog"), null));
 		await page.loaded();
+	});
+});
+
+describe("SessionTabs Away behavior", () => {
+	it("archives via Away marks, opens directly from Away without restoring, and wakes on new activity", async () => {
+		const page = await componentPage({ as: "editor" });
+		const session = await page.things.makeWorkspace({
+			kind: SessionWorkspace.name,
+			workspace: page.team,
+			name: "Deep Dive",
+			input: {},
+			by: BY,
+		});
+		const initialTouch = 1_700_000_000_000 as EpochMs;
+		await page.things.setFacts({ row: session, kind: SessionWorkspace.name, touchedAt: initialTouch });
+
+		page.render(<Tabs root={page.team} />);
+		await page.user.click(await page.screen.findByRole("button", { name: /^Inbox/ }));
+		await page.screen.findByText("Deep Dive");
+
+		// Archive from Inbox: moves to Away via marks while the workspace stays live.
+		await page.user.click(await page.screen.findByRole("button", { name: "Archive Deep Dive" }));
+		await waitFor(() => assert.equal(page.screen.queryByText("Deep Dive"), null));
+		const wsRow = await page.things.workspace(session);
+		assert.equal(wsRow?.archivedAt, 0, "workspace remains live so it can be opened directly");
+
+		// Switch to Away and verify the card is a direct link to the session.
+		await page.user.click(page.screen.getByRole("button", { name: /^Away/ }));
+		const link = await page.screen.findByRole("link", { name: /Deep Dive/ });
+		const href = link.getAttribute("href");
+		assert.ok(href?.includes(session), "Away card links directly to the live session");
+		const movesBefore = page.moves.length;
+		await page.user.click(link);
+		await waitFor(() => assert.equal(page.moves.length, movesBefore + 1));
+		assert.equal(page.moves.at(-1)?.to, href);
+		// Opening does not restore it out of Away.
+		await page.loaded();
+		assert.ok(page.screen.getByRole("link", { name: /Deep Dive/ }));
+
+		// New activity advances touchedAt past AwayAt: session exits Away automatically back to Inbox.
+		await page.things.setFacts({
+			row: session,
+			kind: SessionWorkspace.name,
+			touchedAt: (initialTouch + 5_000) as EpochMs,
+		});
+		await waitFor(() => assert.equal(page.screen.queryByText("Deep Dive"), null));
+		await page.user.click(page.screen.getByRole("button", { name: /^Inbox/ }));
+		await page.screen.findByText("Deep Dive");
+		await page.loaded();
+	});
+
+	it("restores a mark-away session back to Inbox", async () => {
+		const page = await componentPage({ as: "editor" });
+		await page.things.makeWorkspace({
+			kind: SessionWorkspace.name,
+			workspace: page.team,
+			name: "Notes",
+			input: {},
+			by: BY,
+		});
+		page.render(<Tabs root={page.team} />);
+		await page.user.click(await page.screen.findByRole("button", { name: /^Inbox/ }));
+		await page.user.click(await page.screen.findByRole("button", { name: "Archive Notes" }));
+		await waitFor(() => assert.equal(page.screen.queryByText("Notes"), null));
+
+		await page.user.click(page.screen.getByRole("button", { name: /^Away/ }));
+		await page.user.click(await page.screen.findByRole("button", { name: "Restore Notes" }));
+		await waitFor(() => assert.equal(page.screen.queryByText("Notes"), null));
+
+		await page.user.click(page.screen.getByRole("button", { name: /^Inbox/ }));
+		await page.screen.findByText("Notes");
+		await page.loaded();
+	});
+
+	it("converts a legacy natively archived session to mark-away on click and opens it", async () => {
+		const page = await componentPage({ as: "editor" });
+		const session = await page.things.makeWorkspace({
+			kind: SessionWorkspace.name,
+			workspace: page.team,
+			name: "Legacy Chat",
+			input: {},
+			by: BY,
+		});
+		await page.things.setArchived({ parent: page.team, workspace: session, archived: true });
+
+		page.render(<Tabs root={page.team} />);
+		await page.user.click(await page.screen.findByRole("button", { name: /^Away/ }));
+		const cardButton = await page.screen.findByRole("button", { name: /^Legacy Chat/ });
+		const movesBefore = page.moves.length;
+
+		await page.user.click(cardButton);
+		await waitFor(() => assert.equal(page.moves.length, movesBefore + 1));
+		assert.ok(page.moves.at(-1)?.to.includes(session), "navigates to the converted session");
+
+		// Now live in the store, still sitting in Away as a direct link, and not in Inbox.
+		const wsRow = await page.things.workspace(session);
+		assert.equal(wsRow?.archivedAt, 0);
+		await page.screen.findByRole("link", { name: /Legacy Chat/ });
+
+		await page.user.click(page.screen.getByRole("button", { name: /^Inbox/ }));
+		await page.loaded();
+		assert.equal(page.screen.queryByText("Legacy Chat"), null);
 	});
 });

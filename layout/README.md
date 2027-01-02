@@ -22,15 +22,19 @@ plugin is what tells you when you are away.
 
 ## Right click on a card
 
-Archive (Restore under Away) and Delete…, for who may move the session. Delete… asks first and can't be undone; an open
-session is left once it is gone. `npm run test:page` covers it: it needs Node 26 on the `PATH` and a Chromium
-(`CHROMIUM_BIN`, or Playwright's).
+Archive (Restore under Away) for anyone let in on the session, and Delete… for who may move the session. Delete… asks
+first and can't be undone; an open session is left once it is gone. `npm run test:page` covers it: it needs Node 26 on
+the `PATH` and a Chromium (`CHROMIUM_BIN`, or Playwright's).
 
 ## Away cards
 
-Pi Roam lets nobody read an archived session, so its folder, machine and branch are the ones this browser last saw on
-its live card (`session-memory.ts`, in `localStorage`). A session never shown live here has an empty line until
-restored; "No project" means it really had none.
+Archiving a session sets a per-person `Away` mark (`sessions-list.ts`) rather than Pi Roam's native workspace archive,
+so clicking any card in Inbox, Working or Away opens the session directly without restoring it first. If a session in
+Away receives a new message, it leaves Away automatically and returns to Working / Inbox.
+
+Sessions already archived natively by Pi Roam still appear under Away: clicking one converts it to mark-away and opens
+it without landing it in Inbox, and until then its folder, machine and branch come from `session-memory.ts` in
+`localStorage`.
 
 ## Start screen
 
@@ -38,6 +42,8 @@ restored; "No project" means it really had none.
 device and folder picker is one internal component, so splitting it means replacing the whole `StartComposer`. After a
 Pi Roam upgrade, compare the two. Dropping its line in `web.tsx` brings the built-in screen back.
 
+- Sending starts the new session in the background, stays on the start screen with the composer cleared, and blurs focus
+  out of it so the session runs in Working without interrupting.
 - Another device keeps the project but works in a scratch folder there, until a folder is picked.
 - Another project brings its own folder, and the device that folder is on.
 

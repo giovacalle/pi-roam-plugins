@@ -426,6 +426,22 @@ html[data-roam-layout="spaces"] [data-composer] [data-composer-field] {
 	color: var(--pilot-dim);
 }
 
+.sessionAway.sessionLinkActive {
+	color: var(--pilot-fg);
+}
+
+.sessionLinkButton {
+	inline-size: 100%;
+	font-family: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.sessionLinkButton:disabled {
+	cursor: progress;
+	opacity: 0.7;
+}
+
 .sessionMeta {
 	display: flex;
 	align-items: center;
