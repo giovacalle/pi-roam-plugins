@@ -13,7 +13,7 @@ import { type ComponentPageOptions, componentPage } from "@earendil-works/pi-roa
 import { homePath, navigate, useLinks } from "@earendil-works/pi-roam/v1/web";
 import type { RailModel, RailRow } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor } from "@testing-library/dom";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DeleteConfirm, type Deleting, SessionCard, SessionTabs } from "../session-tabs.tsx";
 import { SpacesRailView } from "../spaces.tsx";
 
@@ -237,6 +237,112 @@ describe("a session card's right-click menu", () => {
 		// Once on the start screen, clicking empty sidebar space is a no-op.
 		await page.user.click(page.screen.getByTestId("sidebar-empty"));
 		assert.equal(page.moves.length, 2);
+		await page.loaded();
+	});
+
+	it("leaves the open session on unhandled Escape, after menus, inputs, terminals, and Stop", async () => {
+		const page = await componentPage({
+			as: "owner",
+			address: async (world, things) => {
+				const active = await things.makeWorkspace({
+					kind: SessionWorkspace.name,
+					workspace: world.pi,
+					name: "Active",
+					input: {},
+					by: BY,
+				});
+				const away = await things.makeWorkspace({
+					kind: SessionWorkspace.name,
+					workspace: world.team,
+					name: "Trip",
+					input: {},
+					by: BY,
+				});
+				await things.setArchived({ parent: world.team, workspace: away, archived: true });
+				return `/w/${world.pi}/${active}?app=${CodingApp}`;
+			},
+		});
+		const railModel = {
+			root: page.team,
+			state: { useSelected: () => false },
+			linkOf: () => "#",
+			press: () => {},
+		} as unknown as RailModel;
+		let stopped = 0;
+		function EscapeHarness() {
+			const [busy, setBusy] = useState(true);
+			const [composerEmpty, setComposerEmpty] = useState(false);
+			const composerRef = useRef<HTMLDivElement>(null);
+			useEffect(() => {
+				const composer = composerRef.current;
+				if (composer === null) return;
+				const onKeyDown = (event: KeyboardEvent) => {
+					if (event.key === "Escape" && busy && composerEmpty) {
+						event.preventDefault();
+						stopped += 1;
+						setBusy(false);
+					}
+				};
+				composer.addEventListener("keydown", onKeyDown);
+				return () => composer.removeEventListener("keydown", onKeyDown);
+			}, [busy, composerEmpty]);
+			return (
+				<div>
+					<aside data-coding-sidebar="">
+						<SpacesRailView model={railModel} />
+					</aside>
+					<input aria-label="Regular field" />
+					<div data-terminal="">
+						<textarea aria-label="Terminal input" data-terminal-input="" />
+					</div>
+					<div data-composer="" data-empty={composerEmpty ? "" : undefined} ref={composerRef}>
+						<div contentEditable data-testid="composer-field" suppressContentEditableWarning />
+					</div>
+					<button onClick={() => setComposerEmpty(true)} type="button">
+						Clear composer
+					</button>
+				</div>
+			);
+		}
+		page.render(<EscapeHarness />);
+		await page.loaded();
+
+		// Escape closes an open context menu without leaving the session.
+		await page.user.click(await page.screen.findByRole("button", { name: /^Away/ }));
+		await page.screen.findByRole("button", { name: "Restore Trip" });
+		await page.user.click(page.screen.getByText("Trip"), "right");
+		await page.screen.findByRole("menu");
+		await page.user.keyboard("{Escape}");
+		await waitFor(() => assert.equal(page.screen.queryByRole("menu"), null));
+		assert.equal(page.moves.length, 0);
+
+		// Escape inside a regular input or terminal does not leave the session.
+		await page.user.click(page.screen.getByLabelText("Regular field"));
+		await page.user.keyboard("{Escape}");
+		await page.user.click(page.screen.getByLabelText("Terminal input"));
+		await page.user.keyboard("{Escape}");
+		assert.equal(page.moves.length, 0);
+
+		// Escape inside a non-empty composer does not leave the session.
+		await page.user.click(page.screen.getByTestId("composer-field"));
+		await page.user.keyboard("{Escape}");
+		assert.equal(page.moves.length, 0);
+
+		// Once empty, first Escape stops a busy run (defaultPrevented) without leaving; second Escape leaves.
+		await page.user.click(page.screen.getByRole("button", { name: "Clear composer" }));
+		await page.user.click(page.screen.getByTestId("composer-field"));
+		await page.user.keyboard("{Escape}");
+		await waitFor(() => assert.equal(stopped, 1));
+		assert.equal(page.moves.length, 0);
+
+		await page.user.keyboard("{Escape}");
+		await waitFor(() => assert.equal(page.moves.length, 1));
+		assert.equal(page.moves.at(0)?.to, homePath([], CodingApp));
+		await page.loaded();
+
+		// Once on the Coding start screen, Escape is a no-op.
+		await page.user.keyboard("{Escape}");
+		assert.equal(page.moves.length, 1);
 		await page.loaded();
 	});
 });

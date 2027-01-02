@@ -22,7 +22,7 @@ import { createPortal } from "react-dom";
 import { setSpacesRailRoot, useActiveLocation } from "./chrome-context.tsx";
 import { CustomPaneGrid } from "./pane-grid.tsx";
 import { SessionTabs } from "./session-tabs.tsx";
-import { shouldLeaveSession } from "./sidebar-deselect.ts";
+import { OPEN_OVERLAY, shouldLeaveSession, shouldLeaveSessionOnKey } from "./sidebar-deselect.ts";
 import styles from "./spaces.module.css";
 
 /** The coding app's own New session command, named here by its id: its contract doesn't export it. */
@@ -113,9 +113,16 @@ export function SpacesRailView({ model }: { readonly model: RailModel }) {
 	const active = useActiveLocation();
 	const railRef = useRef<HTMLElement>(null);
 	const onSidebarClick = useEffectEvent((event: MouseEvent, container: Element, popupWasOpen: boolean) => {
-		if (popupWasOpen || document.querySelector('[role="menu"], [role="dialog"]') !== null) return;
+		if (popupWasOpen || document.querySelector(OPEN_OVERLAY) !== null) return;
 		const hasSelection = window.getSelection()?.type === "Range";
 		if (shouldLeaveSession(event, container, active.isSession, hasSelection)) {
+			navigate(homePath([], CodingApp));
+		}
+	});
+	const onEscapeKey = useEffectEvent((event: KeyboardEvent, overlayWasOpen: boolean) => {
+		const overlayOpen = overlayWasOpen || document.querySelector(OPEN_OVERLAY) !== null;
+		if (shouldLeaveSessionOnKey(event, active.isSession, overlayOpen)) {
+			event.preventDefault();
 			navigate(homePath([], CodingApp));
 		}
 	});
@@ -129,19 +136,35 @@ export function SpacesRailView({ model }: { readonly model: RailModel }) {
 		if (rail === null) return;
 		const container = rail.closest("[data-coding-sidebar], [data-coding-drawer]") ?? rail;
 		let popupOpenAtDown = false;
+		let overlayOpenAtKeyDown = false;
 		const onPointerDown = () => {
-			popupOpenAtDown = document.querySelector('[role="menu"], [role="dialog"]') !== null;
+			popupOpenAtDown = document.querySelector(OPEN_OVERLAY) !== null;
 		};
 		const onClick = (event: Event) => {
 			const dismissed = popupOpenAtDown;
 			popupOpenAtDown = false;
 			if (event instanceof MouseEvent) onSidebarClick(event, container, dismissed);
 		};
+		// Capture open overlays before their own Escape handlers dismiss them, then leave only on unhandled Escape.
+		const onKeyDownCapture = (event: KeyboardEvent) => {
+			if (event.key === "Escape") {
+				overlayOpenAtKeyDown = document.querySelector(OPEN_OVERLAY) !== null;
+			}
+		};
+		const onKeyDown = (event: KeyboardEvent) => {
+			const overlayWasOpen = overlayOpenAtKeyDown;
+			overlayOpenAtKeyDown = false;
+			onEscapeKey(event, overlayWasOpen);
+		};
 		window.addEventListener("pointerdown", onPointerDown, true);
 		container.addEventListener("click", onClick);
+		window.addEventListener("keydown", onKeyDownCapture, true);
+		window.addEventListener("keydown", onKeyDown);
 		return () => {
 			window.removeEventListener("pointerdown", onPointerDown, true);
 			container.removeEventListener("click", onClick);
+			window.removeEventListener("keydown", onKeyDownCapture, true);
+			window.removeEventListener("keydown", onKeyDown);
 		};
 	}, []);
 	return (

@@ -96,7 +96,7 @@ export function useActiveLocation(): ActiveLocationInfo {
 		};
 	}
 
-	if (target === undefined) {
+	if (route.kind !== "target" && route.kind !== "at") {
 		return {
 			appLabel: "Pi Roam",
 			parentLabel: undefined,
@@ -126,7 +126,12 @@ export function useActiveLocation(): ActiveLocationInfo {
 	}
 
 	const { path } = located;
-	const isSession = located.placement === "workspace" && located.row.kind === SessionWorkspace.name;
+	const nonSessionPiece = route.piece[0] === "~settings" || route.piece[0] === "~inbox" || route.piece[0] === "~new";
+	const isSession =
+		located.placement === "workspace" &&
+		located.row.kind === SessionWorkspace.name &&
+		route.face.kind !== "settings" &&
+		!nonSessionPiece;
 	const parentRow = path.at(located.placement === "workspace" ? -2 : -1);
 	const parentLabel =
 		parentRow === undefined || parentRow.kind === Pi.name ? "Global" : names.place(parentRow.kind, parentRow.name);
