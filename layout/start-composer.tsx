@@ -130,7 +130,7 @@ function StartComposerAt({ place, onStarted }: StartComposerProps) {
 	const [askedModel, setAskedModel] = useState(false);
 
 	const screen = useScreen();
-	const links = useLinks();
+	const rootRef = useRef<HTMLDivElement>(null);
 	const composer = useRef<ComposerHandle>(null);
 
 	const defaultLocation: LocationChoiceOrNull = defaults?.location ?? null;
@@ -183,10 +183,12 @@ function StartComposerAt({ place, onStarted }: StartComposerProps) {
 		const session = sessionOf(workspace);
 		handOver?.(session);
 		if (closing.aborted) return;
-		if (onStarted === undefined) {
-			links.open({ kind: "workspace", workspace: session });
-		} else {
+		if (onStarted !== undefined) {
 			onStarted(session);
+			return;
+		}
+		if (document.activeElement instanceof HTMLElement && rootRef.current?.contains(document.activeElement)) {
+			document.activeElement.blur();
 		}
 	};
 
@@ -262,7 +264,7 @@ function StartComposerAt({ place, onStarted }: StartComposerProps) {
 	return (
 		<AttachDrop to={composer}>
 			<TranscriptColumn>
-				<div className={styles.startComposer} data-coding-start-composer={place}>
+				<div className={styles.startComposer} data-coding-start-composer={place} ref={rootRef}>
 					<ModelCommands models={models} onChange={setModel} value={shownModel ?? null} />
 					<MakeDefaultCommand models={models} value={shownModel} workspace={where} />
 					{shownLocation === undefined ? null : (
