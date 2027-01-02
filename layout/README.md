@@ -14,10 +14,11 @@ After any edit: `npm run format && npm run check && npm test && pi-roam plugin c
 
 ## Needs you
 
-A session with an unanswered `ask_user` question is yellow and says "Needs you", and sits first in the Inbox, after
-Herdr's blocked agents. Pi Roam sets no such attention on a session (`plugins/sessions/facts.ts`: the World's
-`needs-you` has no producer), so `waiting-sessions.ts` reads the pending `Question` requests of the Inbox
-(`RequestInbox`, `actionablePage`) and names their sessions. The `alerts` plugin is what tells you when you are away.
+A session with an unanswered Inbox request (`Question`, `ask-next`, elevation, or any plugin request) is yellow and
+says "Needs you", and sits first in the Inbox, after Herdr's blocked agents. Pi Roam sets no such attention on a
+session (`plugins/sessions/facts.ts`: the World's `needs-you` has no producer), so `waiting-sessions.ts` reads the
+pending actionable requests of the Inbox (`RequestInbox`, `actionablePage`) and names their sessions. The `alerts`
+plugin is what tells you when you are away.
 
 ## Right click on a card
 

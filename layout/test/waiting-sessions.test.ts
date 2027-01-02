@@ -5,18 +5,33 @@ import { allWaiting, waitingSessions } from "../waiting-sessions.ts";
 
 const workspace = (name: string) => name as WorkspaceId;
 
-describe("the sessions waiting on a question", () => {
-	it("names the session each Question is asked in, from the conversation or else its workspace", () => {
+describe("the sessions waiting on an Inbox request", () => {
+	it("names the session of every actionable request, from conversation, askingSession, or workspace", () => {
 		const requests = [
 			{
 				type: Question.name,
+				workspace: workspace("ws-parent"),
+				conversation: { session: sessionOf(workspace("ws-1")) },
+			},
+			{
+				type: "apo.ask-next.prompts",
+				workspace: workspace("ws-2"),
+			},
+			{
+				type: "pi.things.elevation",
+				workspace: workspace("ws-parent"),
+				askingSession: sessionOf(workspace("ws-3")),
+			},
+			{
+				type: "apo.ask-next.options",
 				workspace: workspace("ws-1"),
 				conversation: { session: sessionOf(workspace("ws-1")) },
 			},
-			{ type: Question.name, workspace: workspace("ws-2") },
-			{ type: "acme.polls.poll", workspace: workspace("ws-3") },
 		];
-		assert.deepEqual([...waitingSessions(requests)], [sessionOf(workspace("ws-1")), sessionOf(workspace("ws-2"))]);
+		assert.deepEqual(
+			[...waitingSessions(requests)],
+			[sessionOf(workspace("ws-1")), sessionOf(workspace("ws-2")), sessionOf(workspace("ws-3"))],
+		);
 	});
 
 	it("names none when nothing waits", () => {

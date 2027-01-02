@@ -519,7 +519,7 @@ function hasMore(list: { readonly kind: string; readonly moreAfter?: boolean }):
 
 const NONE_WAITING: ReadonlySet<SessionId> = new Set();
 
-/** The sessions holding an unanswered `ask_user` question: the Inbox's pending Questions, read again as it moves. */
+/** The sessions holding a pending actionable Inbox request, read again as the Inbox moves. */
 function useWaitingSessions(): ReadonlySet<SessionId> {
 	const me = useMe();
 	const person = me?.kind === "person" ? me.person : undefined;

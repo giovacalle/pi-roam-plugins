@@ -1,21 +1,20 @@
-// Which sessions hold a question waiting for an answer: the yellow "Needs you" of the rail, after Herdr's blocked
-// agents. Pi Roam sets no attention on a session (plugins/sessions/facts.ts), so the rail reads the Inbox instead.
+// Which sessions hold a pending Inbox request: the yellow "Needs you" of the rail, after Herdr's blocked agents. Pi
+// Roam sets no attention on a session (plugins/sessions/facts.ts), so the rail reads the Inbox instead.
 
-import { Question, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 
 /** A pending request as the Inbox lists it: the fields this reads. */
 export type WaitingRequest = {
-	readonly type: string;
+	readonly type?: string | undefined;
 	readonly workspace: WorkspaceId;
+	readonly askingSession?: SessionId | undefined;
 	readonly conversation?: { readonly session: SessionId } | undefined;
 };
 
-/** The sessions of the pending `Question` requests, each once. */
+/** The sessions of the pending actionable Inbox requests, each once. */
 export function waitingSessions(requests: readonly WaitingRequest[]): ReadonlySet<SessionId> {
 	return new Set(
-		requests
-			.filter((request) => request.type === Question.name)
-			.map((request) => request.conversation?.session ?? sessionOf(request.workspace)),
+		requests.map((request) => request.conversation?.session ?? request.askingSession ?? sessionOf(request.workspace)),
 	);
 }
 

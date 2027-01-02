@@ -6,8 +6,8 @@ Install one with `pi-roam plugin install --yes <folder>`, or list the folder as 
 and run `pi-roam apply`. A plugin with npm dependencies keeps them in its own folder: run `npm ci --omit=dev --omit=peer`
 there first (`text-editor` and `antigravity`).
 
-- [`layout`](layout/README.md): desktop look after Herdr (title strip, session sidebar, pane frames) and its keys. A session with an unanswered `ask_user` question is yellow, "Needs you".
-- [`alerts`](alerts/README.md): a macOS banner and sound when a session asks you a question.
+- [`layout`](layout/README.md): desktop look after Herdr (title strip, session sidebar, pane frames) and its keys. A session with a pending Inbox request is yellow, "Needs you".
+- [`alerts`](alerts/README.md): a macOS banner and sound when a session needs you, finishes a turn, or fails.
 - [`antigravity`](antigravity/README.md): Google Antigravity's models in Pi, with a Google account or a Gemini API key.
 - [`bottom-terminals`](bottom-terminals/README.md): a terminal panel at the bottom of a session, over Pi Roam's own terminals.
 - [`chat-tab`](chat-tab/README.md): the chat's tab says `folder/name` over `machine - branch`, after Herdr, in place of "Chat".
@@ -23,7 +23,7 @@ same part of the page: Pi Roam keeps one replacement per part.
 | Plugin | Replaces or adds | Leans on | Needs |
 | --- | --- | --- | --- |
 | [`layout`](layout/README.md) | `TitleBarView`, `RailView`, `RailFootView`, `PaneLayout`, `StartComposer`, `Hero`, `ShowAround` | the published `/v1/web/*` tokens and `RequestInbox` for "Needs you"; Pi Roam's sidebar markup and a copy of `plugins/coding/start-composer.tsx` for the start screen | — |
-| [`alerts`](alerts/README.md) | nothing drawn: an Inbox watcher and a server facet | `RequestInbox`, `admitOwner` | macOS (`osascript`) |
+| [`alerts`](alerts/README.md) | nothing drawn: an Inbox & session watcher and a server facet | `RequestInbox`, `SessionWorkspace` selection, `admitOwner` | macOS (`osascript`) |
 | [`antigravity`](antigravity/README.md) | a model provider: its server, worker and settings page | `ModelProvider`, `CredentialFlows`, `Secrets`, `ModelProviderCode`; Google's `agy-acp-server` over ACP | npm packages; a Google account or a Gemini API key |
 | [`status-bar`](status-bar/README.md) | a footer (`pageHold`), the Settings button and the `Readings` server facet | `ModelProvider.authorize`, Pi Roam's coding-app markup for the footer's place; SSH aliases from `~/.ssh/config` and Claude Code's keychain when there | `python3` for plan usage |
 | [`chat-tab`](chat-tab/README.md) | the chat tab's title, in the DOM | `data-pane-tab="transcript"`: Pi Roam's markup, not a published token | — |
