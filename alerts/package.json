@@ -1,7 +1,7 @@
 {
 	"name": "pi-roam-alerts",
 	"version": "0.1.0",
-	"description": "A macOS notification and sound when a session asks you a question.",
+	"description": "A macOS notification and sound when a session needs you, finishes, or fails.",
 	"keywords": [
 		"pi-roam-plugin"
 	],

@@ -2,41 +2,128 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { Question } from "@earendil-works/pi-roam/v1";
 import { notifyArgs, SOUND } from "../mac-notify.ts";
-import { alertsOf, allWaiting, questionOf } from "../question-alert.ts";
+import { alertsOf, allWaiting, bodyOf, reconcileInbox, titleOf, waitingSessionsOf } from "../question-alert.ts";
 
 const QUESTION = Question.name;
 
 describe("a pending request as an alert", () => {
-	it("tells the question of a Question, on one line", () => {
+	it("uses description on one line for Question and ask-next requests", () => {
 		assert.equal(
-			questionOf({ request: "r1", type: QUESTION, input: { question: " Regole salvate.\n\tVuoi fare altro? " } }),
+			bodyOf({
+				request: "r1",
+				type: QUESTION,
+				description: " Regole salvate.\n\tVuoi fare altro? ",
+				input: { question: "ignored when description is present" },
+			}),
 			"Regole salvate. Vuoi fare altro?",
+		);
+		assert.equal(
+			bodyOf({
+				request: "r2",
+				type: "apo.ask-next.prompts",
+				description: "Pick a deploy target",
+				title: "Questions",
+			}),
+			"Pick a deploy target",
 		);
 	});
 
-	it("cuts a long question and keeps the ellipsis", () => {
-		const cut = questionOf({ request: "r1", type: QUESTION, input: { question: "a ".repeat(200) } });
-		assert.ok(cut !== undefined && cut.length <= 160);
+	it("falls back from blank or raw-type description to input.question, title, then default text", () => {
+		assert.equal(
+			bodyOf({ request: "r1", type: QUESTION, input: { question: "Fallback question?" } }),
+			"Fallback question?",
+		);
+		assert.equal(
+			bodyOf({
+				request: "r2",
+				type: "apo.ask-next.options",
+				description: "apo.ask-next.options",
+				title: "Next steps",
+			}),
+			"Next steps",
+		);
+		assert.equal(
+			bodyOf({
+				request: "r3",
+				type: "acme.polls.poll",
+				description: "   ",
+				title: { namespace: "acme.polls", key: "label", params: [] },
+			}),
+			"A session needs your input",
+		);
+	});
+
+	it("cuts a long body at 160 characters and keeps the ellipsis", () => {
+		const cut = bodyOf({ request: "r1", type: "apo.ask-next.prompts", description: "a ".repeat(200) });
+		assert.ok(cut.length <= 160);
 		assert.ok(cut.endsWith("…"));
 	});
 
-	it("says nothing of another kind of request", () => {
-		assert.equal(questionOf({ request: "r1", type: "acme.polls.poll", input: { question: "hi" } }), undefined);
+	it("formats the banner title from asker, stripping the agent suffix and generic names", () => {
+		assert.equal(titleOf({ request: "r1", type: QUESTION, asker: "Fix alerts's agent" }), "Fix alerts · Needs you");
+		assert.equal(titleOf({ request: "r2", type: QUESTION, asker: "Alice" }), "Alice · Needs you");
+		assert.equal(titleOf({ request: "r3", type: QUESTION, asker: "Agent" }), "Needs you");
+		assert.equal(titleOf({ request: "r4", type: QUESTION, asker: "Plugin" }), "Needs you");
+		assert.equal(titleOf({ request: "r5", type: QUESTION }), "Needs you");
 	});
 
-	it("alerts once per request, in the Inbox's order, with a word for a question without words", () => {
+	it("alerts once per actionable request of any type, in the Inbox's order", () => {
 		const rows = [
-			{ request: "r1", type: QUESTION, input: { question: "First?" } },
-			{ request: "r2", type: "acme.polls.poll", input: { question: "Ignored?" } },
-			{ request: "r3", type: QUESTION, input: {} },
-			{ request: "r4", type: QUESTION, input: { question: "Already told?" } },
+			{ request: "r1", type: QUESTION, asker: "One's agent", description: "First?" },
+			{ request: "r2", type: "apo.ask-next.prompts", asker: "Two's agent", description: "2 questions" },
+			{ request: "r3", type: "apo.ask-next.proceed", asker: "Three's agent", description: "Deploy to staging" },
+			{ request: "r4", type: "apo.ask-next.options", asker: "Four's agent", description: "Already told?" },
 		];
 		const alerts = alertsOf(rows, new Set(["r4"]));
 		assert.deepEqual(alerts, [
-			{ request: "r1", title: "Waiting for an answer", body: "First?" },
-			{ request: "r3", title: "Waiting for an answer", body: "A session is waiting for your answer" },
+			{ request: "r1", title: "One · Needs you", body: "First?" },
+			{ request: "r2", title: "Two · Needs you", body: "2 questions" },
+			{ request: "r3", title: "Three · Needs you", body: "Deploy to staging" },
 		]);
-		assert.deepEqual(alertsOf(rows, new Set(["r1", "r3", "r4"])), []);
+		assert.deepEqual(alertsOf(rows, new Set(["r1", "r2", "r3", "r4"])), []);
+	});
+
+	it("extracts waiting session ids from conversation, askingSession, or workspace", () => {
+		const sessions = waitingSessionsOf([
+			{ request: "r1", type: "apo.ask-next.prompts", workspace: "ws-parent", conversation: { session: "s-1" } },
+			{ request: "r2", type: "pi.things.elevation", workspace: "ws-parent", askingSession: "s-2" },
+			{ request: "r3", type: QUESTION, workspace: "s-3" },
+		]);
+		assert.deepEqual([...sessions], ["s-1", "s-2", "s-3"]);
+	});
+});
+
+describe("reconciling the Inbox across focus and reloads", () => {
+	it("seeds on first read without alerting, even when unfocused", () => {
+		const seen = new Set<string>();
+		const rows = [{ request: "r1", type: "apo.ask-next.prompts", asker: "One's agent", description: "Old question" }];
+		const first = reconcileInbox(rows, { seeded: false, seen }, false);
+		assert.equal(first.seeded, true);
+		assert.deepEqual(first.alerts, []);
+		assert.deepEqual([...seen], ["r1"]);
+	});
+
+	it("records requests arriving while focused so a later blur does not alert retroactively", () => {
+		const seen = new Set<string>();
+		let seeded = false;
+		({ seeded } = reconcileInbox([], { seeded, seen }, true));
+
+		const r1 = { request: "r1", type: "apo.ask-next.prompts", asker: "One's agent", description: "Seen in focus" };
+		const whileFocused = reconcileInbox([r1], { seeded, seen }, true);
+		assert.deepEqual(whileFocused.alerts, []);
+		assert.ok(seen.has("r1"));
+
+		// Later unfocused read with the same request emits nothing.
+		const afterBlur = reconcileInbox([r1], { seeded: whileFocused.seeded, seen }, false);
+		assert.deepEqual(afterBlur.alerts, []);
+	});
+
+	it("alerts for new requests arriving while unfocused and prunes resolved ones", () => {
+		const seen = new Set<string>(["r0"]);
+		const r1 = { request: "r1", type: "apo.ask-next.prompts", asker: "One's agent", description: "New while away" };
+		const result = reconcileInbox([r1], { seeded: true, seen }, false);
+		assert.equal(seen.has("r0"), false);
+		assert.deepEqual(result.alerts, [{ request: "r1", title: "One · Needs you", body: "New while away" }]);
 	});
 });
 
